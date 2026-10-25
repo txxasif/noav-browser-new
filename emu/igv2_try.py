@@ -61,6 +61,7 @@ class RouteSetup:
         self.dev, self.log, self.proxy = dev, log, proxy
         self.warp = Warp(dev, log=log)
         self.relay = None
+        self.bytes_used = 0                      # relay traffic of the last proxy route (usage accounting)
 
     def up(self, route: str) -> bool:
         if route == "warp":
@@ -88,6 +89,7 @@ class RouteSetup:
         if self.relay:
             from emu import proxy_relay
             proxy_relay.detach(self.dev)
+            self.bytes_used += self.relay.bytes_used
             self.relay.stop()
             self.relay = None
 
@@ -96,11 +98,14 @@ class RouteSetup:
         self.warp.off()
 
 
+LOCALES = {"ar": "ar-SA", "ru": "ru-RU"}
+
+
 def prep(serial: str, route: str, log: Callable[[str], None],
-         proxy: Optional[dict] = None, creator=None):
+         proxy: Optional[dict] = None, creator=None, lang: str = "ar"):
     """New identity + clean IG + route up. Returns (RouteSetup, rotate_info) or raises."""
     t0 = time.time()
-    info = rotate(serial, log=log, clear_ig=False)
+    info = rotate(serial, log=log, clear_ig=False, locale=LOCALES.get(lang, "ar-SA"))
     dev = Device(serial)
     dev.ensure_up(log=log)
     if creator is not None:
@@ -115,20 +120,26 @@ def prep(serial: str, route: str, log: Callable[[str], None],
 
 def attempt(serial: str, route: str, make_account: Callable[[], Dict[str, str]],
             code_fetcher_for: Callable[[str], Callable[[], str]], log: Callable[[str], None],
-            art_root: str, proxy: Optional[dict] = None) -> Dict[str, str]:
+            art_root: str, proxy: Optional[dict] = None, lang: str = "ar",
+            login_fetcher_for: Optional[Callable[[str], Callable[[], str]]] = None) -> Dict[str, str]:
     """One full try. Returns the creator result dict + {email, password, route, handle}."""
-    from emu.igv2_ar import ArabicCreator
     acct = make_account()
-    art_dir = os.path.join(art_root, f"igv2_ar_{int(time.time())}")
-    creator = ArabicCreator(serial, log=log, art_dir=art_dir)
+    art_dir = os.path.join(art_root, f"igv2_{lang}_{int(time.time())}")
+    if lang == "ru":
+        from emu.igv2_ru import RussianCreator as Creator
+    else:
+        from emu.igv2_ar import ArabicCreator as Creator
+    creator = Creator(serial, log=log, art_dir=art_dir)
     rs = None
     try:
-        rs, info = prep(serial, route, log, proxy=proxy, creator=creator)
+        rs, info = prep(serial, route, log, proxy=proxy, creator=creator, lang=lang)
         log(f"account: {acct['email']} | @{acct['username']} | {acct['password']}")   # recoverable if a run dies
+        extra = {"login_code_fetcher": login_fetcher_for(acct["email"])} if (lang == "ru" and login_fetcher_for) else {}
         res = creator.run(acct["email"], acct["password"], acct["display"], acct["username"],
-                          code_fetcher=code_fetcher_for(acct["email"]))
+                          code_fetcher=code_fetcher_for(acct["email"]), **extra)
         res.update(email=acct["email"], password=acct["password"], route=route, display=acct["display"],
-                   handle=res.get("handle") or acct["username"], model=info["model"], via="app")
+                   handle=res.get("handle") or acct["username"], model=info["model"],
+                   via=res.get("via") or "app", lang=lang)
         # "under verification" (appeal / no app token): the account EXISTS and the app is logged
         # in. Do the browser login + in-app approval NOW — same device, same proxy IP, before any
         # rotation — then read the cookies from the browser.
@@ -138,6 +149,15 @@ def attempt(serial: str, route: str, make_account: Callable[[], Dict[str, str]],
     finally:
         if rs is not None:
             rs.down()
+        if proxy and proxy.get("id"):
+            try:
+                from emu import proxy_pool
+                status = (locals().get("res") or {}).get("status")
+                outcome = ("banked" if status == "banked" else "phone" if status == "phone"
+                           else "preblock" if status == "preblock" else "dead" if status else "crashed")
+                proxy_pool.record(proxy["id"], outcome, rs.bytes_used if rs is not None else 0)
+            except Exception as exc:  # noqa: BLE001
+                log(f"proxy usage not recorded: {exc}")
 
 
 def verify_in_browser(serial: str, acct: Dict[str, str], res: Dict[str, str],

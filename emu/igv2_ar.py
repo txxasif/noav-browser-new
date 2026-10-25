@@ -43,11 +43,17 @@ M_PHONE = ("أدخل رقم هاتفك", "أضف رقم هاتف محمول")
 M_PREBLOCK = ("We restrict certain activity", "نقيّد نشاطًا معينًا",
               "نحن نقيد معدل تكرار", "حاول مرة أخرى لاحقًا",
               "حدث خطأ غير متوقع")        # generic dead-end error page after the captcha   # Arabic rate-limit page (seen 2026-10-25)
+M_RATE_LIMIT = ("نحن نقيد معدل تكرار", "We limit how often")   # modal can pop on ANY signup screen
 M_CAPTCHA = "تأكيد أنك إنسان"
 M_WALL = "يرجى تأكيد أنك إنسان"
 M_CAPTCHA_FIELD = "أدخل الرمز الظاهر في الصورة"   # NB: M_CAPTCHA is a substring of M_WALL
 M_BAD_EMAIL = "غير صالح"
 M_FAILED_CODE = "فشل التحقق"
+
+
+class ArPreblock(RuntimeError):
+    """IG's rate-limit modal ("حاول مرة أخرى لاحقًا / نحن نقيد معدل تكرار…") — dead end for this
+    identity+IP; ends the try at once as status 'preblock' (seen on the terms screen 2026-10-25)."""
 
 
 class ArError(RuntimeError):
@@ -160,6 +166,10 @@ class ArabicCreator:
             return n
         return None
 
+    def _check_blocked(self, low: str) -> None:
+        if any(m in low for m in M_RATE_LIMIT):
+            raise ArPreblock(low[:80])
+
     def wait_for(self, needles, timeout_s: float = 12.0, poll: float = 0.8) -> bool:
         """Poll the screen until one of ``needles`` appears (replaces blind sleeps)."""
         end = time.time() + timeout_s
@@ -167,6 +177,7 @@ class ArabicCreator:
             low = self.screen_text(self.nodes())
             if any(n in low for n in needles):
                 return True
+            self._check_blocked(low)
             time.sleep(poll)
         return False
 
@@ -422,7 +433,7 @@ class ArabicCreator:
         end = time.time() + timeout
         while time.time() < end:
             self.tap_label(label, tries=1, wait=0.6)
-            if self.wait_for(markers, 5.0, poll=0.4):
+            if self.wait_for(markers, 5.0, poll=0.4):    # also raises ArPreblock on the rate-limit modal
                 return True
         return False
 
@@ -544,6 +555,7 @@ class ArabicCreator:
 
     def accept_terms(self) -> None:
         if not self.tap_label("أوافق", wait=3):
+            self._check_blocked(self.screen_text(self.nodes()))
             raise ArError("terms accept button not found")
 
     def pass_wall(self) -> None:
@@ -800,9 +812,18 @@ class ArabicCreator:
         return "; ".join(p for p in parts if p)
 
     # ---------------- orchestration ----------------
-    def run(self, email: str, password: str, display: str, username: str,
-            code_fetcher: Optional[Callable[[], str]] = None,
-            year: int = 1995, deadline_s: int = 900) -> Dict[str, str]:
+    def run(self, *a, **kw) -> Dict[str, str]:
+        try:
+            return self._run(*a, **kw)
+        except ArPreblock as exc:
+            self.snap("ratelimit")
+            self.log(f"rate-limit modal — dead end: {exc}")
+            return {"status": "preblock", "handle": "", "cookie": "",
+                    "detail": "rate-limit modal during signup (dead end)"}
+
+    def _run(self, email: str, password: str, display: str, username: str,
+             code_fetcher: Optional[Callable[[], str]] = None,
+             year: int = 1995, deadline_s: int = 900) -> Dict[str, str]:
         """Full pipeline. Returns {status, handle, cookie, detail}.
 
         ``deadline_s`` is a hard ceiling: a wedged screen must never spin

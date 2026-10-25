@@ -35,6 +35,49 @@ module.exports = function handleIgV2(req, res, urlObj, pathname, ctx) {
     }), true);
   }
 
+  // ---- proxy pool (data/igv2_proxies.json, managed by emu/proxy_pool.py) ----------------
+  // GET  /api/igv2/proxies               -> { proxies:[{id,host,port,user(masked),status,stats,...}], summary }
+  // POST /api/igv2/proxies  {text}       -> add "host:port:user:pass" lines (h14x style, one per line)
+  // POST /api/igv2/proxies/remove {id}   -> delete one
+  // POST /api/igv2/proxies/probe {id|'all'} -> re-test (status ok|balance|auth|down)
+  if (pathname.startsWith('/api/igv2/proxies')) {
+    const { execFile } = require('child_process');
+    const runPool = (args, stdin) => new Promise((resolve) => {
+      const child = execFile(PYTHON_BIN, ['-m', 'emu.proxy_pool', ...args],
+        { cwd: ROOT_DIR, timeout: 120000, maxBuffer: 4 * 1024 * 1024, env: Object.assign({}, process.env, { PYTHONPATH: ROOT_DIR }) },
+        (err, stdout) => {
+          try { resolve(JSON.parse(String(stdout || '').trim().split('\n').pop())); }
+          catch (e) { resolve({ error: (err && err.message) || 'proxy pool call failed' }); }
+        });
+      if (stdin !== undefined) { child.stdin.end(stdin); }
+    });
+    const readBody = () => new Promise((resolve) => {
+      let b = '';
+      req.on('data', c => { b += c; });
+      req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { resolve({}); } });
+    });
+    (async () => {
+      if (pathname === '/api/igv2/proxies' && req.method === 'GET') {
+        return ctx.sendJson(req, res, await runPool(['list']));
+      }
+      const body = req.method === 'POST' ? await readBody() : {};
+      if (pathname === '/api/igv2/proxies' && req.method === 'POST') {
+        const out = await runPool(['add'], String(body.text || ''));
+        const probed = out.added ? await runPool(['probe', 'all']) : null;   // new rows start 'unknown'
+        return ctx.sendJson(req, res, Object.assign(out, { probed }));
+      }
+      if (pathname === '/api/igv2/proxies/remove' && req.method === 'POST') {
+        return ctx.sendJson(req, res, await runPool(['remove', String(body.id || '')]));
+      }
+      if (pathname === '/api/igv2/proxies/probe' && req.method === 'POST') {
+        return ctx.sendJson(req, res, await runPool(['probe', String(body.id || 'all')]));
+      }
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'not found' }));
+    })();
+    return true;
+  }
+
   // POST /api/igv2/start
   if (pathname === '/api/igv2/start' && req.method === 'POST') {
     let body = '';
@@ -75,12 +118,13 @@ module.exports = function handleIgV2(req, res, urlObj, pathname, ctx) {
       const delay = Math.max(0, parseInt(opts.delay || 4, 10) || 0);
       const concurrency = Math.max(1, Math.min(10, parseInt(opts.concurrency || 1, 10) || 1));
       // Creation mode (switchable from the panel at any time):
+      //   ru     = Russian app signup (email only) -> human check -> logout -> Via web login -> cookie
       //   ar     = Arabic app signup (email only) -> human check -> cookie from
       //            the app session token            (CURRENT DEFAULT, 2026-10-25)
       //   app    = legacy: Meta-list account -> app onboarding (no cookies)
       //   both   = legacy: app onboarding, then browser login to mint cookies
       //   web    = legacy: browser-only join + cookies (email-OTP path)
-      const mode = ['ar', 'app', 'both', 'web'].includes(String(opts.mode)) ? String(opts.mode) : 'ar';
+      const mode = ['ar', 'ru', 'app', 'both', 'web'].includes(String(opts.mode)) ? String(opts.mode) : 'ar';
       slot.config = { target, serials, headless, delay, concurrency, mode };
 
       const isWin = process.platform === 'win32';

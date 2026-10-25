@@ -27,13 +27,16 @@ LOGIN_URL = "https://www.instagram.com/accounts/login/"
 
 USER_SEL = ('input[name="username"]', 'input[name="email"]', 'input[autocomplete="username"]')
 PASS_SEL = ('input[name="password"]', 'input[name="pass"]', 'input[type="password"]')
-LOGIN_BTN = ["log in", "login", "تسجيل الدخول", "دخول"]
+LOGIN_BTN = ["log in", "login", "تسجيل الدخول", "دخول", "войти"]
 # page text that means "approve it on the other device"
 WAIT_APPROVAL = ("check your notifications", "waiting for approval", "approve",
-                 "تحقق من الإشعارات", "في انتظار الموافقة", "الموافقة على")
+                 "تحقق من الإشعارات", "في انتظار الموافقة", "الموافقة على",
+                 "проверьте уведомления", "ожидание подтверждения", "подтвердите")
 # in-app prompt labels (English + Arabic)
-APP_APPROVE = ("كنت أنا من حاول تسجيل الدخول", "this was me", "was me trying", "كنت أنا", "هذا أنا")
-BAD_PASSWORD = ("password was incorrect", "sorry, your password", "كلمة السر غير صحيحة", "كلمة السر التي أدخلتها")
+APP_APPROVE = ("كنت أنا من حاول تسجيل الدخول", "this was me", "was me trying", "كنت أنا", "هذا أنا",
+               "это был я", "это я")
+BAD_PASSWORD = ("password was incorrect", "sorry, your password", "كلمة السر غير صحيحة", "كلمة السر التي أدخلتها",
+                "неверный пароль", "введенный вами пароль")
 HUMAN = ("confirm you're human", "confirm you’re human", "تأكيد أنك إنسان")
 
 

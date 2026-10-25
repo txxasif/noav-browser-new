@@ -92,6 +92,35 @@ def _grabmail_code(email: str, timeout_s: int = 150):
     return ""
 
 
+def _now_iso() -> str:
+    """UTC timestamp (grabmail 'ts' format) — only mail newer than this counts as the login code."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 60))
+
+
+def _grabmail_login_code(email: str, since_iso: str = "", timeout_s: int = 90):
+    """6-digit code of the NEWEST Meta/Instagram 'verify your profile' mail (web-login challenge).
+
+    The list view carries no body — read each message; the code is the lone number inside a tag
+    (>123456<), which skips CSS colours and tracking ids."""
+    import re as _re
+    from core.grabmail_api import list_messages, read_message, body_text
+    end = time.time() + timeout_s
+    while time.time() < end:
+        try:
+            msgs = sorted(list_messages(email) or [], key=lambda m: m.get("ts", ""), reverse=True)
+            for m in msgs[:3]:
+                if since_iso and m.get("ts", "") < since_iso:
+                    continue
+                t = body_text(read_message(email, m["id"]))
+                c = _re.findall(r">\s*(\d{6})\s*<", t) or _re.findall(r"\b(\d{6})\b", str(m.get("subject", "")))
+                if c:
+                    return c[0]
+        except Exception:
+            pass
+        time.sleep(2.0)
+    return ""
+
+
 def _mailtm_code(email: str, timeout_s: int = 150):
     """Poll the mail.tm inbox for the Instagram 6-digit OTP."""
     import re as _re
@@ -174,7 +203,7 @@ def _park(slot_id: int, res: dict, display: str) -> str:
         "name": display, "username": handle, "instagram_username": handle,
         "cookies": "", "mail_provider": os.environ.get("IGV2_MAIL", "grabmail"),
         "mail_tokens": {"grabmail_email": res["email"]},
-        "igv2_appeal_at": int(time.time()), "igv2_route": res.get("route"),
+        "igv2_lang": res.get("lang", "ar"), "igv2_appeal_at": int(time.time()), "igv2_route": res.get("route"),
         **({"id": res["id"]} if res.get("id") else {}),
     })
     log(slot_id, f"PARKED @{handle} (under appeal) — revisit with --mode revisit in ~1h, id={rec.get('id')}")
@@ -198,23 +227,43 @@ def revisit_cycle(slot_id: int, serial: str, art_root: str) -> str:
     if not due:
         L("no parked accounts are due yet")
         return "idle"
-    proxies = T.usable_proxies(_load_proxies(), log=L)
-    route = "proxy" if proxies else "direct"
+    from emu import proxy_pool as PP
     rec = due[0]
+    lang = rec.get("igv2_lang") or "ar"
+    proxy, wait = PP.pick()
+    route = "proxy" if proxy else "direct"
+    if proxy and wait:
+        L(f"every proxy is cooling — waiting {min(wait, 900)}s")
+        time.sleep(min(wait, 900))
     handle = rec.get("instagram_username") or rec.get("username")
     email = ((rec.get("mail_tokens") or {}).get("grabmail_email")) or rec.get("email")
-    L(f"revisit @{handle} via {route}")
-    rs = None
+    L(f"revisit @{handle} ({lang}) via {route}")
+    rs, done = None, False
     try:
-        rs, _ = T.prep(serial, route, L, proxy=proxies[0] if proxies else None)
-        got = ar_browser.login_and_export(Device(serial), handle, rec.get("password") or "", log=L,
-                                          code_fetcher=lambda: _grabmail_code(email, 90))
+        rs, _ = T.prep(serial, route, L, proxy=proxy, lang=lang)
+        if lang == "ru":
+            from emu.igv2_ru import RussianCreator
+            from emu import via_login
+            cr = RussianCreator(serial, log=L, art_dir=os.path.join(art_root, f"revisit_{int(time.time())}"))
+            ck = via_login.login_and_export(
+                cr, handle, rec.get("password") or "",
+                login_code_fetcher=lambda: _grabmail_login_code(email, _now_iso()), approve=cr.approve_login)
+            if not ck:
+                raise RuntimeError("via login: no sessionid (account still hidden?)")
+            got = {"cookie": ck}
+            done = True
+        else:
+            got = ar_browser.login_and_export(Device(serial), handle, rec.get("password") or "", log=L,
+                                              code_fetcher=lambda: _grabmail_code(email, 90))
+            done = True
     except Exception as exc:  # noqa: BLE001
         L(f"revisit failed: {type(exc).__name__}: {exc}")
         return "dead"
     finally:
         if rs is not None:
             rs.down()
+            if proxy and proxy.get("id"):
+                PP.record(proxy["id"], "banked" if done else "dead", rs.bytes_used)
     store.save_igv2_result(rec["id"], handle, got["cookie"])
     try:
         store.update_account(rec["id"], {"cookies": got["cookie"]})
@@ -224,7 +273,7 @@ def revisit_cycle(slot_id: int, serial: str, art_root: str) -> str:
     return "banked"
 
 
-def ar_cycle(slot_id: int, serial: str, art_root: str) -> str:
+def ar_cycle(slot_id: int, serial: str, art_root: str, lang: str = "ar") -> str:
     """Arabic creator: tries until one account is banked.
 
     Per try (see emu.igv2_try): NEW device identity -> pack-preserving IG reset ->
@@ -250,9 +299,17 @@ def ar_cycle(slot_id: int, serial: str, art_root: str) -> str:
         L(f"emulator {serial} not reachable — nothing to do")
         return 'unavailable'
 
-    proxies = T.usable_proxies(_load_proxies(), log=L)
-    plan = T.routes(proxies[0] if proxies else None)
-    state = {"proxy_i": 0}
+    from emu import proxy_pool as PP
+    env_lines = os.environ.get("IGV2_PROXIES", "")
+    if env_lines.strip():
+        PP.add_lines(env_lines)                   # IGV2_PROXIES feeds the same pool the dashboard edits
+    for r in PP.public():
+        if r["status"] == "unknown":
+            L(f"probing new proxy {r['host']} …")
+            PP.probe(r["id"])
+    usable = [r for r in PP.public() if r["status"] in PP.USABLE]
+    L(f"proxy pool: {len(usable)}/{len(PP.public())} usable")
+    plan = T.routes({"pool": True} if usable else None)
 
     def make_account() -> dict:
         email = create_inbox()
@@ -264,15 +321,23 @@ def ar_cycle(slot_id: int, serial: str, art_root: str) -> str:
 
     for n, route in enumerate(plan, 1):
         proxy = None
-        if route == "proxy" and proxies:
-            proxy = proxies[state["proxy_i"] % len(proxies)]
-            state["proxy_i"] += 1
+        if route == "proxy":
+            proxy, wait = PP.pick()
+            if proxy is None:
+                L("no usable proxy left in the pool — skipping the proxy route")
+                continue
+            if wait:
+                wait = min(wait, 1800)
+                L(f"every usable proxy is cooling — waiting {wait}s for {proxy['host']}")
+                time.sleep(wait)
+            L(f"proxy {proxy['host']} ({proxy['id']}) picked by the smart distributor")
         L(f"try {n}/{len(plan)} route={route}")
         emit({"type": "slot_event", "slot_id": slot_id, "status": "start",
-              "detail": f"arabic try {n}/{len(plan)} via {route}"})
+              "detail": f"{'russian' if lang == 'ru' else 'arabic'} try {n}/{len(plan)} via {route}"})
         try:
             res = T.attempt(serial, route, make_account,
-                            code_for, L, art_root, proxy=proxy)
+                            code_for, L, art_root, proxy=proxy, lang=lang,
+                            login_fetcher_for=lambda em: (lambda: _grabmail_login_code(em, _now_iso())))
         except Exception as exc:  # noqa: BLE001
             L(f"try {n} crashed: {type(exc).__name__}: {exc}")
             continue
@@ -281,9 +346,10 @@ def ar_cycle(slot_id: int, serial: str, art_root: str) -> str:
         display = res.get("display") or ""
         if status == "banked":
             return _bank(slot_id, res, display, res["cookie"], res.get("via", "app"))
-        if status == "preblock":
+        if status == "preblock" and route != "proxy":
             # "we limit how often you can sign up": hammering the next identity straight away
-            # only deepens the limit — cool off first (IGV2_PREBLOCK_COOLDOWN seconds).
+            # only deepens the limit — cool off first (IGV2_PREBLOCK_COOLDOWN seconds). On the
+            # proxy route the pool puts that proxy to sleep instead and the next try uses another.
             cool = int(os.environ.get("IGV2_PREBLOCK_COOLDOWN", "120"))
             L(f"rate-limited — cooling off {cool}s before the next identity")
             time.sleep(cool)
@@ -310,8 +376,8 @@ def cycle_once(slot_id: int, serial: str, headless: bool, art_root: str, mode: s
         return 'unavailable'
 
     # --- arabic mode: create the IG account itself (no Meta list needed) ---
-    if mode == "ar":
-        return ar_cycle(slot_id, serial, art_root)
+    if mode in ("ar", "ru"):
+        return ar_cycle(slot_id, serial, art_root, lang=mode)
     if mode == "revisit":
         return revisit_cycle(slot_id, serial, art_root)
 
@@ -512,10 +578,10 @@ def slot_loop(slot_id: int, serial: str, target: int, headless: bool, art_root: 
         if status in ("dead", "partial"):
             idle_streak = 0
             dead_rounds += 1
-            if mode == "ar" and dead_rounds >= max_dead:
+            if mode in ("ar", "ru") and dead_rounds >= max_dead:
                 log(slot_id, f"{dead_rounds} failed rounds in a row — stopping (proxy data / reputation)")
                 return 3
-            pause = int(os.environ.get("IGV2_ROUND_COOLDOWN", "0")) if mode == "ar" else 1
+            pause = int(os.environ.get("IGV2_ROUND_COOLDOWN", "0")) if mode in ("ar", "ru") else 1
             log(slot_id, f"{status} — next account" + (f" (pausing {pause}s between rounds)" if pause > 1 else ""))
             time.sleep(max(pause, 1))
             continue
@@ -544,7 +610,7 @@ def main() -> int:
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--artifacts-dir", default=os.path.join(AI_DIR, "artifacts", "igv2"))
     ap.add_argument("--mode", default=os.environ.get("IGV2_MODE", "ar"),
-                    choices=["ar", "app", "both", "web", "revisit"],
+                    choices=["ar", "ru", "app", "both", "web", "revisit"],
                     help="ar = Arabic app signup (email only) -> human check -> cookie from the "
                          "app session (DEFAULT); app/both/web = legacy Meta-list flows: "
                          "app = IG app onboarding only; both = app then browser cookies; "

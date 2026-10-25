@@ -41,7 +41,7 @@ def parse(line: str) -> dict:
     return out
 
 
-def _pipe(a: socket.socket, b: socket.socket) -> None:
+def _pipe(a: socket.socket, b: socket.socket, counter: Optional[list] = None) -> None:
     socks = [a, b]
     try:
         while True:
@@ -53,6 +53,8 @@ def _pipe(a: socket.socket, b: socket.socket) -> None:
                 if not data:
                     return
                 (b if s is a else a).sendall(data)
+                if counter is not None:
+                    counter[0] += len(data)
     except OSError:
         return
 
@@ -84,7 +86,7 @@ class _Handler(socketserver.BaseRequestHandler):
             c.sendall(resp)                 # relay the upstream verdict (200 / 407 / 402)
             if b" 200" not in resp.split(b"\r\n", 1)[0]:
                 return
-        _pipe(c, up)
+        _pipe(c, up, cfg.get("bytes"))
         up.close()
 
 
@@ -98,7 +100,8 @@ class ProxyRelay:
                  sticky: str = ""):
         # ``sticky`` is appended to the username (provider session id) so every connection
         # of ONE signup exits on the same IP; a new token = a new IP for the next try.
-        self.cfg = {"host": host, "port": port, "user": user + sticky, "pass": password}
+        self.cfg = {"host": host, "port": port, "user": user + sticky, "pass": password,
+                    "bytes": [0]}                  # bytes relayed (both directions) — usage accounting
         self._listen = listen
         self._srv: Optional[_Server] = None
         self.port = 0
@@ -109,6 +112,10 @@ class ProxyRelay:
         self.port = self._srv.server_address[1]
         threading.Thread(target=self._srv.serve_forever, daemon=True).start()
         return self
+
+    @property
+    def bytes_used(self) -> int:
+        return int(self.cfg["bytes"][0])
 
     def stop(self) -> None:
         if self._srv:
