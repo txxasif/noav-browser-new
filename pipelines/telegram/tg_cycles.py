@@ -186,7 +186,9 @@ def run_tg_submit_one(worker_factory, acct: dict, task: str = TG_DEFAULT_TASK, i
         # warm IG browser per submitter THREAD, never per TG profile, or a
         # later submit on another thread crashes with greenlet thread-switch.
         ig_wb = warm_pool.get("ig", f"thr_{threading.get_ident()}", is_headless)
-        ig_ctx = ig_wb.new_account_context(log=runner.log)
+        # Same phone the Meta account was created on (Nova parity).
+        runner.device_model = rec.get("device_model") or None
+        ig_ctx = ig_wb.new_account_context(log=runner.log, model=runner.device_model)
         bot = _make_tg_bot(acct, bot_target, is_headless, log)
 
         with ThreadPoolExecutor(max_workers=1) as _pool:

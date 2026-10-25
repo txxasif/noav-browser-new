@@ -150,6 +150,9 @@ class LifecycleMixin:
             self.w.page = self.page
             self._warm_ctx = warm_ctx
         else:
+            # IG onboarding only: present Nova's plain Chrome window instead
+            # of Playwright's emulated viewport (see engine/eng_mix_launch.py).
+            self._nova_window = True
             self._launch()
         if session_file and os.path.exists(session_file):
             try:
@@ -462,6 +465,11 @@ class LifecycleMixin:
         # tempmail.fish keeps its own storage, so its address-level identity is saved here.
         if getattr(self, "mail_provider", "") == "mailfish" and getattr(self, "email", ""):
             mail_tokens = dict(mail_tokens or {}, mailfish_email=self.email)
+        # tmailor.com: the tab's currentEmail (address + accesstoken) restores the same inbox later.
+        if getattr(self, "mail_provider", "") == "tmailor" and getattr(self, "email", ""):
+            sess = dict(getattr(self, "_mail_session", None) or {})
+            mail_tokens = dict(mail_tokens or {}, tmailor_email=self.email,
+                               **({"tmailor_current": sess["tmailor_current"]} if sess.get("tmailor_current") else {}))
         # grabmail.io has no token: the address IS the session, and it stays readable for
         # 5 days (a premium address also needs the key, which is read from settings at read time).
         if getattr(self, "mail_provider", "") == "grabmail" and getattr(self, "email", ""):

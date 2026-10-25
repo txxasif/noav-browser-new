@@ -504,6 +504,9 @@ class MetaListSession:
                 r._install_screenshot_hooks()
             except Exception:
                 pass
+            # IG onboarding: Nova-style plain 400x820 window (see eng_mix_launch).
+            r._nova_window = True
+            r.profile_dir_pin = acc.get("profile_dir") or None
             r._launch()
             self._browser_open = True
             self.log(f"[meta-list] claimed {acc['id']} ({r.email}) — logging in to Instagram…")

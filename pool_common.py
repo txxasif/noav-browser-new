@@ -55,6 +55,8 @@ def _mail_provider(tokens) -> str:
         return "yamin"
     if t.get("guerrilla_email"):
         return "guerrilla"               # Guerrilla Mail API inbox (address survives an expired sid)
+    if t.get("tmailor_email"):
+        return "tmailor"                 # tmailor.com: browser-only reader (Cloudflare-gated API)
     if t.get("grabmail_email"):
         return "grabmail"                # grabmail.io API inbox: the address is the session
     if t.get("mailfish_email") and t.get("mailfish_api"):
@@ -139,6 +141,11 @@ def _mail_messages(tokens, runner=None) -> list:
             from core import grabmail_api
             for m in grabmail_api.list_messages(tokens["grabmail_email"]):
                 out.append(m)
+        elif prov == "tmailor":
+            # tmailor's /api sits behind a Cloudflare challenge: only a browser tab holding the
+            # stored tmailor_current session can read it, so a headless pool read is empty.
+            if runner is not None:
+                runner.log("[⚠️] tmailor.com inbox needs a browser tab — open it with the saved session to read mail.")
         elif prov == "mailfish":
             import json as _json
             import urllib.parse as _up

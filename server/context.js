@@ -332,11 +332,14 @@ const engineSlots = {
   ig:        { proc: null, inFlight: false, config: null, runlog: null },
   metainsta: { proc: null, inFlight: false, config: null, runlog: null },
   tg:        { proc: null, inFlight: false, config: null, runlog: null },
+  // IG Creator v2 (run_igv2.py): Meta list -> emulator onboarding -> cookies.
+  // Independent slot so it never disturbs the browser creators or TG.
+  igv2:      { proc: null, inFlight: false, config: null, runlog: null },
 };
 // Which slot the CURRENT request context operates on.
 let activeEngine = 'metainsta';
 function setEngine(name) {
-  if (name === 'tg' || name === 'meta' || name === 'ig' || name === 'metainsta') {
+  if (name === 'tg' || name === 'meta' || name === 'ig' || name === 'metainsta' || name === 'igv2') {
     activeEngine = name;
   } else {
     activeEngine = 'metainsta';
@@ -430,6 +433,7 @@ function routeOf(eng, cfg) {
     return bot || 'tg';
   }
   if (eng === 'ig') return 'ig';
+  if (eng === 'igv2') return 'igv2';
   return 'meta';
 }
 
@@ -439,12 +443,14 @@ function consumeWorkerLine(line, engineName = null) {
   const eng = engineName || activeEngine || 'metainsta';
   const cfg = (eng === 'tg')
     ? (engineSlots.tg && engineSlots.tg.config)
-    : (eng === 'ig' ? (engineSlots.ig && engineSlots.ig.config) : (engineSlots.meta && engineSlots.meta.config));
+    : (eng === 'ig' ? (engineSlots.ig && engineSlots.ig.config)
+    : (eng === 'igv2' ? (engineSlots.igv2 && engineSlots.igv2.config)
+    : (engineSlots.meta && engineSlots.meta.config)));
   const route = routeOf(eng, cfg);
   diag.observe(trimmed, route);
   const pipeline = (eng === 'tg') ? 'telegram' : 'meta';
   const currentBot = (eng === 'tg' && engineSlots.tg && engineSlots.tg.config) ? engineSlots.tg.config.tg_bot : null;
-  const tag = (eng === 'tg') ? `[TG:${route}]` : (eng === 'ig' ? '[IG]' : '[Meta]');
+  const tag = (eng === 'tg') ? `[TG:${route}]` : (eng === 'ig' ? '[IG]' : (eng === 'igv2' ? '[IGv2]' : '[Meta]'));
   if (trimmed.startsWith('__EVENT__')) {
     try {
       const evt = JSON.parse(trimmed.slice(9));
@@ -577,6 +583,7 @@ const _workerBuffers = {
   ig: '',
   metainsta: '',
   tg: '',
+  igv2: '',
 };
 function resetWorkerBuffer(eng = null) {
   if (eng && _workerBuffers[eng] !== undefined) _workerBuffers[eng] = '';

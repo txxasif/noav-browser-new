@@ -38,6 +38,7 @@ DIST_DIR = os.path.join(ROOT_WIN, "dist")
 SYNC_DIRS = [
     "core",
     "engine",
+    "emu",               # IG Creator v2 emulator driver (adb/uiautomator/flow/cookies)
     "instagram",
     "pipelines",   # TG Classic: pipelines/telegram/* (tg_worker/tg_coupled/tg_cycles/tg_support)
     "tg",          # TG manager package (common/registry/manager/bots/*)
@@ -138,6 +139,7 @@ def validate_selection():
 # ---------------------------------------------------------------------------
 # Whole directories dropped when the module is excluded.
 MODULE_SYNC_DIRS = {
+    "ig": ["emu", "server/emu"],
     "tg": ["pipelines", "tg",
            # TG-only dashboard assets (bot logos, MTProto setup guide).
            # nova-logo.png and shared assets stay.
@@ -145,7 +147,7 @@ MODULE_SYNC_DIRS = {
 }
 # Root .py files dropped when the module is excluded.
 MODULE_ROOT_FILES = {
-    "ig": ["ig_check.py", "ig_backup.py"],
+    "ig": ["ig_check.py", "ig_backup.py", "run_igv2.py"],
     "tg": [
         "tg_bot.py", "tg_accounts.py", "tg_fingerprint.py",
         "tg_login.py", "tg_login_mtproto.py", "mtproto_bot.py",
@@ -159,12 +161,14 @@ MODULE_ROOT_FILES = {
 # Node route modules dropped when the module is excluded (server.js requires
 # them optionally, so the server boots without them).
 MODULE_SERVER_FILES = {
-    "ig": ["server/routes-igcheck.js"],
+    "ig": ["server/routes-igcheck.js", "server/routes-igv2.js",
+           "server/emu/dash.js", "server/emu/spoof.js"],
     "tg": ["server/routes-tg.js", "server/paygo-orchestrator.js", "server/cookie-orchestrator.js", "server/tg-start.js"],
 }
 # Dashboard scripts dropped when the module is excluded.
 MODULE_PUBLIC_JS = {
-    "ig": ["public/js/nova-igcheck.js"],
+    "ig": ["public/js/nova-igcheck.js", "public/js/nova-igv2.js",
+           "public/js/nova-emu.js"],
     "tg": ["public/js/nova-tg.js", "public/js/nova-taskly2fa.js",
            "public/js/nova-tasklycookie.js",
            "public/js/nova-fastpay2fa.js", "public/js/nova-paygopool.js",
@@ -194,7 +198,7 @@ BOT_VIEWS = {
 }
 # Dashboard views removed wholesale when the module is excluded.
 MODULE_VIEWS = {
-    "ig": ["view-ig-creator", "view-ig-checker"],
+    "ig": ["view-ig-creator", "view-ig-checker", "view-igv2", "view-emu"],
     "tg": ["view-tg-classic", "view-tg-taskly2fa", "view-tg-tasklycookie",
            "view-tg-fastpay2fa", "view-tg-paygopool", "view-tg-paygocookie",
            "view-tg-paygo2fa", "view-tg-manager", "view-guide"],
@@ -294,6 +298,7 @@ SYNC_ROOT_FILES = [
     "mtproto_pool.py",      # pooled warm-worker wrapper (MtprotoPooledBot)
     "run_native_cycle.py",  # one-shot Taskly 2FA native cycle (lease -> bot email+code -> IG signup -> register)
     "run_pool_2fa_cycle.py",  # one-shot Taskly 2FA POOL DRAIN (reuse pooled IG acct: rename + 2FA + register)
+    "run_igv2.py",  # IG Creator v2 worker (Meta list -> emulator onboarding -> cookies for TG)
     "run_paygo_pool_2fa_cycle.py",  # one-shot PayGo 2FA POOL DRAIN (same-to-same as Taskly pool, bot paygo)
     "run_fastpay_pool_cycle.py",  # one-shot FastPay 2FA POOL DRAIN (reuse pooled IG acct: rename + 2FA + password + Confirm)
     "tg_fastpay.py",        # FastPay2025 IG-2FA payout runner (key -> code -> Confirm)
@@ -464,7 +469,8 @@ def strip_dashboard_selection():
         if n:
             removed.append("tg-comments:%d" % n)
     if "ig" not in mods:
-        drop_nav_button("data-view", "view-ig-creator")
+        for _v in MODULE_VIEWS["ig"]:
+            drop_nav_button("data-view", _v)
         for v in MODULE_VIEWS["ig"]:
             drop_view(v)
         for js in MODULE_PUBLIC_JS["ig"]:
@@ -818,6 +824,17 @@ REQUIRED_IG = [
     "MetaCreator/ig_backup.py",
     "MetaCreator/server/routes-igcheck.js",
     "MetaCreator/public/js/nova-igcheck.js",
+    "MetaCreator/run_igv2.py",
+    "MetaCreator/server/routes-igv2.js",
+    "MetaCreator/public/js/nova-igv2.js",
+    "MetaCreator/emu/__init__.py",
+    "MetaCreator/emu/adb.py",
+    "MetaCreator/emu/ui.py",
+    "MetaCreator/emu/flow.py",
+    "MetaCreator/emu/cookies.py",
+    "MetaCreator/server/emu/dash.js",
+    "MetaCreator/server/emu/spoof.js",
+    "MetaCreator/public/js/nova-emu.js",
 ]
 REQUIRED_TG = [
     "MetaCreator/server/routes-tg.js",

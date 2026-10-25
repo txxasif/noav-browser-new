@@ -71,28 +71,34 @@ def classify(page) -> str:
         return "checkpoint"
     if "/privacy/consent" in path or "allow the use of cookies from" in body:
         return "consent"
-    if "check your email" in body and ("enter the code we sent" in body or "enter password instead" in body):
+    if ("check your email" in body and ("enter the code we sent" in body or "enter password instead" in body)
+            or ("kolla din e-post" in body and "ange koden" in body)):
         return "login_code"
     if has_pw:
         return "password"
-    if "what's your mobile number or email" in body or "what’s your mobile number or email" in body:
+    if ("what's your mobile number or email" in body or "what’s your mobile number or email" in body
+            or "vad är ditt mobilnummer" in body):
         return "email_form"
     if host.endswith("auth.meta.com") and ("log in or create an account" in body
-                                           or "log in with your meta account" in body):
+                                           or "log in with your meta account" in body
+                                           or "logga in eller skapa ett konto" in body):
         return "chooser"
-    if "get started on meta" in body:
+    if "get started on meta" in body or "kom igång med meta" in body:
         return "get_started"
-    if "edit your meta ai details" in body:
+    if "edit your meta ai details" in body or "redigera dina meta ai-uppgifter" in body:
         return "edit_details"
-    if "first name" in body or "date of birth" in body or "select day" in body:
+    if ("first name" in body or "date of birth" in body or "select day" in body
+            or "födelsedatum" in body or "välj dag" in body):
         return "details"
-    if "confirmation code" in body or (has_code and "enter the code" in body):
+    if ("confirmation code" in body or (has_code and "enter the code" in body)
+            or "bekräftelsekod" in body):
         return "code"
     if host.endswith("meta.ai"):
         return "meta_ai_home"
     if "upload a verification selfie" in body or "selfie" in body:
         return "selfie"
-    if "account created" in body or "where should we start" in body or "provisioned" in body:
+    if ("account created" in body or "where should we start" in body or "provisioned" in body
+            or "var ska vi börja" in body):
         return "confirmed"
     if has_text_input:
         return "email_form"

@@ -45,7 +45,13 @@ class IgLoginMixin:
             if self._ig_has_login_form(p):
                 return True
             handled = False
-            for bt in ("Allow all cookies", "Only allow essential cookies", "Decline optional cookies"):
+            for bt in (
+                "Allow all cookies", "Only allow essential cookies", "Decline optional cookies",
+                # Live EU Swedish IG cookie sheet (2026-10-16): allow = "Tillåt
+                # alla cookies", decline = "Neka valfria cookies".
+                "Tillåt alla cookies", "Neka valfria cookies",
+                "Alle Cookies erlauben", "Autoriser tous les cookies", "Permitir todas las cookies"
+            ):
                 try:
                     if self._try_click(p, bt, timeout=2500):
                         p.wait_for_timeout(1000)
@@ -81,7 +87,11 @@ class IgLoginMixin:
         self._require_ig_rendered(p, "Instagram login")
 
         # 1. Cookie banners & sheets
-        for bt in ("Allow all cookies", "Only allow essential cookies", "Decline optional cookies", "Allow"):
+        for bt in (
+            "Allow all cookies", "Only allow essential cookies", "Decline optional cookies", "Allow",
+            "Tillåt alla cookies", "Neka valfria cookies",
+            "Alle Cookies erlauben", "Autoriser tous les cookies", "Permitir todas las cookies", "Consenti tutti i cookie"
+        ):
             if self._try_click(p, bt, timeout=3000):
                 p.wait_for_timeout(1000)
                 break
@@ -108,12 +118,14 @@ class IgLoginMixin:
             except Exception:
                 pass
 
-        # 2. Fill Email / Username
+        # 2. Fill Email / Username — Swedish EU field label:
+        # "Mobilnummer, användarnamn eller e-post" (verified 2026-10-16).
         filled_email = False
         for nm in (
             "Username, email or mobile number",
             "Mobile number, username or email",
             "Phone number, username, or email",
+            "Mobilnummer, användarnamn eller e-post",
             "username",
             "email",
         ):
@@ -136,9 +148,9 @@ class IgLoginMixin:
                     pass
         self.log(f'[✉️] IG login email filled: {self.email}')
 
-        # 3. Fill Password
+        # 3. Fill Password — Swedish EU label: "Lösenord" (verified 2026-10-16)
         filled_pwd = False
-        for nm in ("Password", "password"):
+        for nm in ("Password", "password", "Lösenord"):
             if self._try_fill(p, nm, self.password, timeout=6000):
                 filled_pwd = True
                 break
@@ -444,7 +456,9 @@ class IgLoginMixin:
         except Exception:
             pass
         for btn_sel in ('div[role="button"]:has-text("Log in")', 'div[role="button"]:has-text("Log In")',
-                        'button[type="submit"]', 'button:has-text("Log in")', 'button:has-text("Log In")'):
+                        'button[type="submit"]', 'button:has-text("Log in")', 'button:has-text("Log In")',
+                        'div[role="button"]:has-text("Logga in")',
+                        'button:has-text("Logga in")'):
             try:
                 btn = p.locator(btn_sel).first
                 if btn.count() and btn.is_visible():

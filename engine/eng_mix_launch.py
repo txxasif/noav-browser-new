@@ -221,7 +221,25 @@ class EngineLaunchMixin:
         override = os.environ.get("NOVA_PROFILE_DIR") or os.environ.get("INSTA_PROFILE_DIR")
         base = os.path.join(os.getcwd(), "profiles")
         os.makedirs(base, exist_ok=True)
-        if override:
+        # Nova site-launcher parity: one device = one persistent profile dir.
+        # Reopen the account's creation-time dir (cookies, storage, Meta device
+        # ids) instead of a fresh one, unless another browser holds it.
+        _pin = getattr(self, "profile_dir_pin", None)
+        if _pin and os.path.isdir(_pin):
+            try:
+                from warm_pool import lock_holder_alive
+                _busy = lock_holder_alive(_pin)
+            except Exception:
+                _busy = False
+            if _busy:
+                self.log('[⚠️] Creation profile is in use — falling back to a fresh profile.')
+                _pin = None
+        else:
+            _pin = None
+        if _pin:
+            prof = _pin
+            self.log(f'[📱] Reusing creation device profile: {os.path.basename(_pin)}')
+        elif override:
             override = os.path.expanduser(override)
             # slot_id may be a STRING (the test harnesses pass an id like
             # "test_meta_20260928_..."): int() raised and killed the launch.
@@ -581,6 +599,22 @@ class EngineLaunchMixin:
                     "sec-ch-ua-platform": '"Android"',
                 },
             )
+        # Nova parity (visible runs): Nova opens a plain Chrome window sized
+        # 400x820 with --touch-events and scale 1.0 — no CDP device-metrics
+        # emulation. Playwright viewport/is_mobile/device_scale_factor is what
+        # makes the window look like an emulator, so drop it for Meta signup
+        # AND IG onboarding (same device). INSTA_NOVA_WINDOW=0 disables.
+        if (getattr(self, "_nova_window", True) and self.is_mobile and not w.is_headless
+                and os.environ.get("INSTA_NOVA_WINDOW", "1").strip().lower() not in ("0", "false", "no", "off")):
+            for _k in ("viewport", "device_scale_factor", "screen"):
+                launch_kwargs.pop(_k, None)
+            launch_kwargs["no_viewport"] = True
+            launch_kwargs["is_mobile"] = False
+            launch_kwargs["args"] = list(launch_kwargs["args"]) + [
+                "--window-size=400,820", "--force-device-scale-factor=1.0",
+                "--touch-events=enabled", "--enable-viewport",
+                "--use-mobile-user-agent",
+            ]
         bundled_bin = _find_bundled_chromium()
 
         if bundled_bin and os.path.isfile(bundled_bin):

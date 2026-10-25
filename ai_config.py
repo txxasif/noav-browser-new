@@ -83,7 +83,8 @@ class Urls:
     MAILTD = "https://mail.td/"
     TEMPMAILFISH = "https://tempmail.fish/"
     GRABMAIL = "https://grabmail.io/"
-    MAIL_PROVIDERS = ("mailtd", "mailfish", "grabmail", "yamin", "mailcf", "guerrilla")
+    TMAILOR = "https://tmailor.com/"
+    MAIL_PROVIDERS = ("mailtd", "mailfish", "grabmail", "tmailor", "yamin", "mailcf", "guerrilla")
     # Public grabmail domains (keyless). A premium key swaps these for the private pool.
     GRABMAIL_DOMAINS = ("grabmail.io", "mixozia.com", "linqmail.com")
     # Switched OFF: new accounts never use these (they are kept in the code, just not chosen).

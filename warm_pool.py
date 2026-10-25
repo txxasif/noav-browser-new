@@ -324,7 +324,7 @@ class WarmBrowser:
             chrome_full = "124.0.6367.82"
         major = str(chrome_full).split(".")[0]
         _ = major
-        _model = model if model in ("SM-S928B", "Pixel 7", "SM-G991B", "OnePlus 12") else _IG_MOBILE_MODEL
+        _model = model or _IG_MOBILE_MODEL
         ua = (f"Mozilla/5.0 (Linux; Android 14; {_model}) "
               f"AppleWebKit/537.36 (KHTML, like Gecko) "
               f"Chrome/{chrome_full} Mobile Safari/537.36")

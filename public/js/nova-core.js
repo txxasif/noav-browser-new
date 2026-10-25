@@ -88,6 +88,8 @@ function initThemeNav() {
   const VIEW_ROUTES = {
     'view-meta-creator': '#/meta',
     'view-ig-creator': '#/ig',
+    'view-igv2': '#/igv2',
+    'view-emu': '#/emu',
     'view-ig-checker': '#/igcheck',
     'view-follow-maker': '#/followmaker',
     'view-tg-manager': '#/manager',

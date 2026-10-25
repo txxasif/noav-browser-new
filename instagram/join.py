@@ -758,19 +758,37 @@ class IgJoinMixin:
                 or "allow and continue" in _text
                 or "allow and create" in _text
                 or "finish creating your instagram profile" in _text
+                or "tillåt och skapa" in _text
+                or "tillåt och fortsätt" in _text
+                or "erlauben und erstellen" in _text
+                or "zulassen und erstellen" in _text
+                or "autoriser et créer" in _text
+                or "permitir y crear" in _text
             ):
+                clicked_allow = False
                 for sel in (
                     'button:has-text("Allow and create")',
                     'div[role="button"]:has-text("Allow and create")',
                     'button:has-text("Allow and continue")',
-                    'div[role="button"]:has-text("Allow and continue")'
+                    'div[role="button"]:has-text("Allow and continue")',
+                    'button:has-text("Tillåt och skapa")',
+                    'div[role="button"]:has-text("Tillåt och fortsätt")',
+                    'button:has-text("Erlauben und erstellen")',
+                    'button:has-text("Autoriser et créer")',
+                    'button:has-text("Permitir y crear")',
                 ):
                     try:
                         b = p.locator(sel).first
                         if b.count() > 0 and b.is_visible():
                             self._tap_or_click(p, b)
                             p.wait_for_timeout(3000)
+                            clicked_allow = True
                             break
+                    except Exception:
+                        pass
+                if not clicked_allow:
+                    try:
+                        self._accept_ig_eu_interstitial(p)
                     except Exception:
                         pass
             if "agree to instagram" in _text or "terms and policies" in _text or "i agree" in _text:

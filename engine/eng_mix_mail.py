@@ -924,6 +924,123 @@ class EngineMailMixin:
 
         raise RuntimeError(f"{keyword.capitalize()} confirmation code not received on tempmail.fish within {timeout}s")
 
+    # -- tmailor.com (browser tab; Cloudflare-gated API, so the page itself does the fetching) --
+    TMAILOR_URL = "https://tmailor.com/"
+
+    def _tmailor_current(self, page=None):
+        """The tab's ``currentEmail`` record ({email, accesstoken, …}) or {} if not minted yet."""
+        page = page or getattr(self, "mail", None)
+        try:
+            raw = page.evaluate("() => localStorage.getItem('currentEmail') || ''") or ""
+            cur = json.loads(raw) if raw else {}
+            return cur if isinstance(cur, dict) and cur.get("email") and cur.get("accesstoken") else {}
+        except Exception:
+            return {}
+
+    def _tmailor_wire(self, page):
+        """Collect every /api JSON answer the page gets (its own inbox polling), for code extraction."""
+        self._tmailor_resp = []
+
+        def _on_response(resp):
+            try:
+                if "tmailor.com/api" in resp.url and resp.request.method == "POST":
+                    self._tmailor_resp.append(resp.json())
+                    del self._tmailor_resp[:-40]
+            except Exception:
+                pass
+        page.on("response", _on_response)
+
+    def open_tmailor(self):
+        """Open tmailor.com; the page mints an inbox on load. A stored session is restored first."""
+        self.email = None
+        self.mail = self.w.context.new_page()
+        self._tmailor_wire(self.mail)
+        saved = getattr(self, "mail_tokens", None) or {}
+        raw = saved.get("tmailor_current") if isinstance(saved, dict) else None
+        self.mail.goto(self.TMAILOR_URL, wait_until="domcontentloaded", timeout=60000)
+        if raw:
+            try:
+                self.mail.evaluate("(v) => localStorage.setItem('currentEmail', v)", raw)
+                self.mail.reload(wait_until="domcontentloaded", timeout=60000)
+            except Exception:
+                pass
+        for _ in range(30):
+            cur = self._tmailor_current()
+            if cur:
+                self.email = str(cur["email"]).strip().lower()
+                break
+            self.mail.wait_for_timeout(1000)
+        if not self.email:
+            raise RuntimeError("could not read tmailor.com address (Cloudflare check or page change)")
+        self.log(f'<font color="#00FF00"><b>[📧] Meta inbox (tmailor.com): {self.email}</b></font>')
+
+    def new_tmailor_address(self, timeout: int = 30):
+        """Fresh mailbox: click 'Random address' and wait for ``currentEmail`` to change."""
+        mail = getattr(self, "mail", None)
+        if mail is None:
+            return None
+        old = (getattr(self, "email", "") or "").strip().lower()
+        try:
+            btn = mail.locator('button:has-text("Random address")').first
+            if btn.count() and btn.is_visible():
+                btn.click(timeout=10000)
+        except Exception:
+            pass
+        end = time.time() + max(5, timeout)
+        while time.time() < end:
+            mail.wait_for_timeout(1000)
+            cur = self._tmailor_current()
+            val = str(cur.get("email") or "").strip().lower()
+            if val and val != old:
+                self.email = val
+                self.log(f'<font color="#00FF00"><b>[📧] Fresh tmailor.com address: {val}</b></font>')
+                return val
+        return None
+
+    def fetch_code_tmailor(self, keyword: str = "meta", timeout: int = 240, subject_hint=None, prefer_len=None):
+        """Poll the tmailor tab: refresh the inbox, scan the page's /api answers and DOM for the code."""
+        if not getattr(self, "mail", None) or self.mail.is_closed():
+            self.log("[⚠️] tmailor tab is closed; reopening from the stored session…")
+            self.open_tmailor()
+        stale = set(getattr(self, "_seen_codes", None) or set())
+        hints = [h.strip().lower() for h in str(subject_hint or "").split("|") if h.strip()]
+        last_beat = time.time()
+        end = time.time() + timeout
+        self.log(f"[📧] Waiting for {keyword} email on tmailor.com ({self.email})…")
+        while time.time() < end:
+            try:
+                btn = self.mail.locator("#refresh-inboxs").first
+                if btn.count():
+                    btn.click(timeout=3000)
+            except Exception:
+                pass
+            self.mail.wait_for_timeout(2500)
+            texts = []
+            for resp in list(getattr(self, "_tmailor_resp", []) or []):
+                for v in self._flatten_values(resp):
+                    texts.append(str(v))
+            blob = " ".join(texts)
+            try:
+                blob += " " + (self._mail_text() or "")
+            except Exception:
+                pass
+            low = blob.lower()
+            if not hints or any(h in low for h in hints) or any(d in low for d in ("meta", "instagram", "facebook")):
+                code = self._pick_code(blob, keyword, stale, prefer_len=prefer_len)
+                if code:
+                    self.log(f'<font color="#00FF00"><b>[📧] {keyword} code (tmailor.com): {code}</b></font>')
+                    try:
+                        used = getattr(self, "_used_email_codes", None) or set()
+                        used.add(code)
+                        self._used_email_codes = used
+                    except Exception:
+                        pass
+                    return code
+            if time.time() - last_beat >= 15:
+                last_beat = time.time()
+                self.log(f"[📧] tmailor.com: no {keyword} code yet…")
+        raise RuntimeError(f"{keyword.capitalize()} confirmation code not received on tmailor.com within {timeout}s")
+
     # -- yamin.bd APK provider ---------------------------------------------
     YAMIN_MAIL_API = YAMIN_MAIL_API
     YAMIN_AUTH_KEY = YAMIN_AUTH_KEY

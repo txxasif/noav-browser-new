@@ -19,9 +19,9 @@ import os as _os
 import sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 try:
-    from .eng_constants import _META_AI_URL  # package import
+    from .eng_constants import _META_AI_URL, _META_AUTH_URL  # package import
 except ImportError:  # top-level `import run` (ENGINE_DIR on sys.path)
-    from eng_constants import _META_AI_URL  # noqa: E402
+    from eng_constants import _META_AI_URL, _META_AUTH_URL  # noqa: E402
 
 # Adaptive meta.ai funnel gate (shared across slots in this process).
 # When the funnel keeps failing ("did not leave meta.ai" — IP throttled), skip
@@ -60,22 +60,44 @@ class EngineMetaMixin:
             return False
 
     def _meta_signup_control(self, page):
-        """Return the visible Meta signup CONTROL (a real button / link / role).
+        """Return the visible meta.ai ENTRY control (a real button / link / role).
 
-        Do NOT include a bare ``div:has-text("Sign up")`` alternative. The
-        dialog is itself a ``<div>`` whose text contains "Sign up", and
-        Playwright resolves a comma selector's ``.first`` in DOM order — so the
-        match was the DIALOG CONTAINER (an ancestor), not the button. The funnel
-        then "clicked" the container (a no-op), waited ~7s for an auth step that
-        never came, returned False, and only the fallback in ``meta_signup``
-        finally clicked the real button. Verified live via MCP on meta.ai
-        (2026-09-27): the dialog holds a real ``<button>Sign up</button>``
-        (77x36) plus a header button (72x32).
+        New UI first (verified live via MCP 2026-10-17, clean session): the
+        "Sign up" modal is gone — meta.ai shows plain "Log in" buttons that
+        navigate to the auth.meta.com "Log in or create an account" chooser.
+        The legacy "Sign up" modal selectors stay as fallback (gated/EU
+        variants may still render it).
+
+        Do NOT include a bare ``div:has-text(...)`` alternative. A dialog is
+        itself a ``<div>`` whose text contains the label, and Playwright
+        resolves a comma selector's ``.first`` in DOM order — so the match
+        was the DIALOG CONTAINER (an ancestor), not the button. The funnel
+        then "clicked" the container (a no-op), waited ~7s for an auth step
+        that never came, returned False, and only the fallback in
+        ``meta_signup`` finally clicked the real button. Verified live via
+        MCP on meta.ai (2026-09-27): the dialog holds a real
+        ``<button>Sign up</button>`` (77x36) plus a header button (72x32).
         """
+        # New UI entry first, role-based: CSS :text-is("Log in") matches
+        # nothing on the live page (verified headless 2026-10-17) while the
+        # a11y tree used by get_by_role finds the buttons. _visible returns
+        # the first *visible* match and already excludes Facebook/Instagram.
+        entry_btn = self._find_login_entry(page)
+        if entry_btn is not None:
+            return entry_btn
         control_selector = (
+            # Legacy modal entry: Swedish EU "Registrera dig" (verified live
+            # 2026-10-16, Stockholm); the old English-only set matched nothing
+            # there and silently fell back to direct auth entry.
+            'button:text-is("Registrera dig"), '
+            '[role="button"]:text-is("Registrera dig"), '
+            'a:text-is("Registrera dig"), '
             'button:text-is("Sign up"), '
             '[role="button"]:text-is("Sign up"), '
             'a:text-is("Sign up"), '
+            'button:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook")), '
+            '[role="button"]:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook")), '
+            'a:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook")), '
             'button:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook")), '
             '[role="button"]:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook")), '
             'a:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook"))'
@@ -100,15 +122,47 @@ class EngineMetaMixin:
         for (const d of document.querySelectorAll('[role="dialog"]')) {
             const r = d.getBoundingClientRect();
             if (!r.width || !r.height) continue;
-            const t = (d.innerText || '').slice(0, 400).toLowerCase();
-            if (t.indexOf('allow the use of cookies from') >= 0) return 'cookie';
-            if (t.indexOf('welcome to meta ai') >= 0) return 'welcome';
-            if (t.indexOf('save your login info') >= 0 || t.indexOf('save login info') >= 0) return 'save_login';
+            const t = (d.innerText || '').slice(0, 600).toLowerCase();
+            // NAMED GATES FIRST (checked before the generic cookie heuristic):
+            // the live EU welcome dialog itself says "Vi använder cookies …" and
+            // "Meta", so a generic cookies&&meta match would misclassify it and
+            // never press Fortsätt (verified 2026-10-16, Stockholm IP).
+            // NEVER match if this is the registration form (Get started, birthday, mobile/email)
+            if (t.indexOf('get started on meta') >= 0 || t.indexOf('birthday') >= 0 || t.indexOf('why do i need to provide') >= 0 || t.indexOf("what's your mobile number") >= 0) {
+                continue;
+            }
+            if (t.indexOf('welcome to meta ai') >= 0 ||
+                t.indexOf('välkommen till meta ai') >= 0 ||
+                t.indexOf('willkommen bei meta ai') >= 0 ||
+                t.indexOf('bienvenue dans meta ai') >= 0 ||
+                t.indexOf('bienvenue sur meta ai') >= 0 ||
+                t.indexOf('te damos la bienvenida a meta ai') >= 0 ||
+                t.indexOf('benvenuto su meta ai') >= 0) return 'welcome';
+            if (t.indexOf('save your login info') >= 0 || t.indexOf('save login info') >= 0 ||
+                t.indexOf("we'll save the login info") >= 0 ||
+                t.indexOf('spara inloggningsuppgifter') >= 0) return 'save_login';
+            if (t.indexOf('allow the use of cookies from') >= 0 ||
+                t.indexOf('tillåt användning av cookies') >= 0 ||
+                t.indexOf('tillåta användning av cookies') >= 0 ||
+                t.indexOf('cookies von meta') >= 0 ||
+                t.indexOf('utilisation de cookies par meta') >= 0 ||
+                t.indexOf('uso de cookies de meta') >= 0 ||
+                (t.indexOf('cookies') >= 0 && (t.indexOf('meta') >= 0 || t.indexOf('tillåt') >= 0 || t.indexOf('erlauben') >= 0 || t.indexOf('autoriser') >= 0))) return 'cookie';
         }
         return '';
     }"""
-    _COOKIE_BUTTONS = ("Decline optional cookies", "Only allow essential cookies",
-                       "Allow essential and optional cookies", "Allow all cookies")
+    _COOKIE_BUTTONS = (
+        "Decline optional cookies", "Neka valfria cookies", "Only allow essential cookies",
+        "Allow essential and optional cookies", "Allow all cookies", "Allow",
+        # Localized EU variants (Swedish, German, French, Spanish, Italian)
+        # "Neka valfria cookies" is the REAL Swedish decline on the live EU modal
+        # (2026-10-16); "Tillåt alla cookies" the real allow.
+        "Avvisa valfria cookies", "Tillåt endast nödvändiga cookies", "Tillåt alla cookies",
+        "Optionale Cookies ablehnen", "Nur essenzielle Cookies erlauben", "Alle Cookies erlauben",
+        "Refuser les cookies optionnels", "Autoriser tous les cookies",
+        "Rechazar cookies opcionales", "Permitir todas las cookies",
+        "Rifiuta cookie facoltativi", "Consenti tutti i cookie",
+    )
 
     def _dismiss_blocking_dialogs(self, page, rounds=4) -> int:
         """Clear whatever consent modal covers the signup form, however many stack up.
@@ -133,7 +187,7 @@ class EngineMetaMixin:
             if kind == "save_login":
                 clicked = False
                 dlg = page.locator('[role="dialog"]')
-                for nm in ("Save", "Not now"):
+                for nm in ("Save", "Not now", "Spara", "Inte nu"):
                     for scope in (dlg, page):
                         try:
                             btn = scope.get_by_role("button", name=nm, exact=True).first
@@ -148,9 +202,10 @@ class EngineMetaMixin:
                 if not clicked:
                     try:
                         clicked = bool(page.evaluate("""() => {
+                            const targets = ['save', 'not now', 'spara', 'inte nu'];
                             for (const b of document.querySelectorAll('button, div[role="button"], span')) {
                                 const t = (b.innerText || '').trim().toLowerCase();
-                                if (t === 'save' || t === 'not now') {
+                                if (targets.includes(t)) {
                                     b.click(); return true;
                                 }
                             }
@@ -182,6 +237,11 @@ class EngineMetaMixin:
                             btn.click(timeout=4000)
                             clicked = True
                             break
+                        _ex = scope.get_by_role("button", name=nm, exact=False).first
+                        if _ex.count() and _ex.is_visible():
+                            _ex.click(timeout=4000)
+                            clicked = True
+                            break
                     except Exception:
                         continue
                 if clicked:
@@ -208,9 +268,12 @@ class EngineMetaMixin:
                 return False
             # has-text, not text-is: the live button wraps its label in child nodes, so text-is matches
             # nothing (verified 2026-10-12). Instagram/Facebook variants are excluded.
+            # Swedish EU button label is "Registrera dig" (verified 2026-10-16).
             btn = dialog.locator(
                 'button:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook")), '
-                '[role="button"]:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook"))'
+                '[role="button"]:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook")), '
+                'button:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook")), '
+                '[role="button"]:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook"))'
             ).first
             if btn.count() == 0 or not btn.is_visible():
                 return False
@@ -220,6 +283,126 @@ class EngineMetaMixin:
                 btn.click(force=True, timeout=3000)
             self.log('[✔] Pressed modal "Sign up" again after the consent gate.')
             return True
+        except Exception:
+            return False
+
+    def _find_login_entry(self, page, names=("Log in", "Logga in")):
+        """Visible meta.ai "Log in" control. The mobile layout (Android UA,
+        app-install banner above the header) can render it as a link or a
+        plain element instead of role=button, so try button, link, then exact
+        visible text. Never matches Facebook/Instagram variants."""
+        for name in names:
+            for role in ("button", "link"):
+                for exact in (True, False):
+                    try:
+                        el = self._visible(page, role, name, exact=exact)
+                    except Exception:
+                        el = None
+                    if el is not None:
+                        return el
+            try:
+                loc = page.get_by_text(name, exact=True)
+                for i in range(min(loc.count(), 6)):
+                    el = loc.nth(i)
+                    if el.is_visible():
+                        return el
+            except Exception:
+                pass
+        return None
+
+    def _click_meta_login_entry(self, page) -> bool:
+        """Press "Log in" on the meta.ai landing page (new UI, no signup modal).
+
+        Verified live via MCP 2026-10-17 (clean session): meta.ai renders
+        plain "Log in" buttons (Swedish EU: "Logga in"); clicking navigates to
+        the auth.meta.com "Log in or create an account" chooser with the
+        waterfall params (a bare auth.meta.com goto renders a different
+        variant, so the click-through matters). Never follows
+        Instagram/Facebook hrefs. True when it was pressed.
+
+        Role-based match: CSS :text-is("Log in") matches nothing on the live
+        page (verified headless 2026-10-17) while get_by_role finds the
+        buttons — same a11y tree the MCP snapshot uses.
+        """
+        try:
+            for name in ("Log in", "Logga in"):
+                btn = self._find_login_entry(page, (name,))
+                if btn is None:
+                    continue
+                try:
+                    href = btn.get_attribute("href")
+                    if href and href.startswith("http"):
+                        if self._is_ig_or_fb_url(href):
+                            self.log('[⚠️] "Log in" link points to Instagram/Facebook — skipping (want Meta signup).')
+                            continue
+                        page.goto(href)
+                        return True
+                except Exception:
+                    pass
+                # Dispatch order matters (verified live 2026-10-17):
+                # mouse clicks can be swallowed without navigating (trusted
+                # click returns ok, SPA stays put), while keyboard Enter on
+                # the focused button navigates with full waterfall params.
+                # Settle first: Enter in the same tick as page load/click
+                # races React and is lost. Each path is verified by URL
+                # before trying the next; step-2 judges the final outcome.
+                try:
+                    page.wait_for_timeout(1500)
+                except Exception:
+                    pass
+                try:
+                    btn.focus(timeout=2000)
+                    page.keyboard.press("Enter")
+                except Exception:
+                    pass
+                for _ in range(6):
+                    try:
+                        page.wait_for_timeout(500)
+                    except Exception:
+                        break
+                    try:
+                        if "meta.ai" not in (page.url or ""):
+                            self.log('[✔] Pressed "Log in" on meta.ai (keyboard); awaiting auth step…')
+                            return True
+                    except Exception:
+                        break
+                try:
+                    btn.tap(timeout=3000)
+                except Exception:
+                    try:
+                        btn.click(force=True, timeout=3000)
+                    except Exception:
+                        try:
+                            self._human_click(page, btn, 3000)
+                        except Exception:
+                            pass
+                for _ in range(6):
+                    try:
+                        page.wait_for_timeout(500)
+                    except Exception:
+                        break
+                    try:
+                        if "meta.ai" not in (page.url or ""):
+                            self.log('[✔] Pressed "Log in" on meta.ai (mouse); awaiting auth step…')
+                            return True
+                    except Exception:
+                        break
+                self.log('[✔] Pressed "Log in" on meta.ai; awaiting auth step…')
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _click_meta_entry(self, page) -> bool:
+        """Press whichever meta.ai entry control is showing: new "Log in"
+        first, legacy "Sign up" modal as fallback."""
+        try:
+            if self._click_meta_login_entry(page):
+                return True
+        except Exception:
+            pass
+        try:
+            return bool(self._click_modal_signup(page))
         except Exception:
             return False
 
@@ -249,9 +432,20 @@ class EngineMetaMixin:
         try:
             gate = page.locator('div[role="dialog"]:has-text("Welcome to Meta AI")').first
             if gate.count() == 0 or not gate.is_visible():
-                return False
-            btn = gate.get_by_role("button", name="Continue").first
-            if btn.count() == 0 or not btn.is_visible():
+                for welc in ("Välkommen till Meta AI", "Willkommen bei Meta AI", "Bienvenue dans Meta AI", "Bienvenue sur Meta AI", "Te damos la bienvenida a Meta AI", "Benvenuto su Meta AI"):
+                    g = page.locator(f'div[role="dialog"]:has-text("{welc}")').first
+                    if g.count() > 0 and g.is_visible():
+                        gate = g
+                        break
+                else:
+                    return False
+            btn = None
+            for nm in ("Continue", "Fortsätt", "Weiter", "Continuer", "Continuar", "Continua"):
+                b = gate.get_by_role("button", name=nm).first
+                if b.count() > 0 and b.is_visible():
+                    btn = b
+                    break
+            if not btn:
                 return False
             if btn.is_enabled():
                 try:
@@ -282,8 +476,13 @@ class EngineMetaMixin:
         timeout_ms = max(2000, min(timeout_ms, 15000))
         deadline = time.monotonic() + timeout_ms / 1000.0
         consent_names = (
-            "Allow all cookies", "Allow essential and optional cookies",
-            "Only allow essential cookies", "Decline optional cookies", "Allow",
+            "Decline optional cookies", "Only allow essential cookies", "Neka valfria cookies",
+            "Allow all cookies", "Allow essential and optional cookies", "Allow",
+            # Localized EU variants — "Neka valfria cookies" is the real Swedish
+            # decline (live EU modal 2026-10-16); "Tillåt alla cookies" the real allow.
+            "Tillåt alla cookies", "Tillåt endast nödvändiga cookies", "Avvisa valfria cookies",
+            "Alle Cookies erlauben", "Autoriser tous les cookies",
+            "Permitir todas las cookies", "Consenti tutti i cookie",
         )
         while time.monotonic() < deadline:
             # Consent can cover the page and prevent the signup button from
@@ -315,11 +514,15 @@ class EngineMetaMixin:
         return None
 
     def meta_ai_signup_funnel(self, page):
-        """Always enter via meta.ai -> Sign up modal (low-fraud consumer funnel)."""
+        """Always enter via meta.ai (low-fraud consumer funnel)."""
         return self._meta_ai_signup_funnel_inner(page)
 
     def _meta_ai_signup_funnel_inner(self, page):
-        """PC low-fraud entry: meta.ai -> Sign up modal -> Use mobile number or email address.
+        """PC low-fraud entry: meta.ai -> Log in -> Use mobile number or email address.
+
+        New UI (verified live via MCP 2026-10-17): the "Sign up" modal is
+        gone — meta.ai shows plain "Log in" buttons leading to the
+        auth.meta.com chooser. The legacy "Sign up" modal stays as fallback.
 
         Returns True when the email step is reached (caller skips the legacy
         "Use mobile number or email" click block), False to use the legacy
@@ -338,12 +541,20 @@ class EngineMetaMixin:
             if self._wait_for_meta_signup_control(page) is None:
                 self.log('[⏳] Signup control was not visible during the adaptive wait; using bounded fallback retries.')
 
-            # 1. Find and click "Sign up" on the dialog/modal or page
+            # 1. Enter via "Log in" (new UI — the signup modal is gone), with
+            # the legacy "Sign up" modal as fallback.
             signed = False
             for _ in range(4):
                 # The welcome gate can render late; never let it cover the
-                # signup control during the retry loop.
+                # entry control during the retry loop.
                 self._dismiss_meta_welcome_gate(page)
+                # New UI first: plain "Log in" buttons -> auth.meta.com chooser.
+                try:
+                    if self._click_meta_login_entry(page):
+                        signed = True
+                        break
+                except Exception:
+                    pass
                 # Check for explicit dialog modal first (highest priority)
                 try:
                     dialog = page.locator('div[role="dialog"]').first
@@ -407,8 +618,8 @@ class EngineMetaMixin:
                         for (const el of all) {
                             const t = (el.innerText || '').trim().toLowerCase();
                             const r = el.getBoundingClientRect();
-                            if ((t === 'sign up' || t === 'sign in to get started') && r.width > 0 && r.height > 0) {
-                                if (t === 'sign up') {
+                            if ((t === 'sign up' || t === 'sign in to get started' || t === 'registrera dig' || t === 'logga in f\\u00f6r att komma ig\\u00e5ng') && r.width > 0 && r.height > 0) {
+                                if (t === 'sign up' || t === 'registrera dig') {
                                     const h = el.getAttribute('href') || (el.querySelector('a') ? el.querySelector('a').getAttribute('href') : null);
                                     if (h && h.startsWith('http')) {
                                         if (/instagram\\.com|facebook\\.com|fb\\.com/i.test(h)) { return false; }
@@ -428,13 +639,13 @@ class EngineMetaMixin:
                 page.wait_for_timeout(1500)
 
             if not signed:
-                self.log('[⚠️] Could not locate "Sign up" on meta.ai modal; falling back to direct auth entry.')
+                self.log('[⚠️] Could not locate a meta.ai entry ("Log in" / "Sign up"); falling back to direct auth entry.')
                 return False
 
-            self.log('[✅] Clicked "Sign up" on meta.ai modal; awaiting auth step…')
+            self.log('[✅] Entered via meta.ai; awaiting auth step…')
             reached_step = False
             _resign = 0
-            # meta.ai's "Sign up" is a <button> with no href: it can open the
+            # The meta.ai entry is a <button> with no href: it can open the
             # auth step IN PLACE (no URL change). Waiting the full 12s for a
             # redirect then re-loading meta.ai wasted ~18s EVERY run. Poll every
             # 600ms and accept either a real redirect OR the same-page method
@@ -444,9 +655,9 @@ class EngineMetaMixin:
                 # EU (e.g. Sweden): the "Welcome to Meta AI" gate opens AFTER "Sign up" and blocks the
                 # redirect until Continue is pressed (non-EU never shows it: one cheap locator count).
                 if self._dismiss_blocking_dialogs(page):
-                    # The gate's Continue drops back to the "Sign in to get started" modal: Sign up
-                    # has to be pressed again (capped, so a stuck page cannot loop here).
-                    if _resign < 2 and "meta.ai" in (page.url or "") and self._click_modal_signup(page):
+                    # The gate's Continue drops back to the meta.ai entry: press
+                    # it again (capped, so a stuck page cannot loop here).
+                    if _resign < 2 and "meta.ai" in (page.url or "") and self._click_meta_entry(page):
                         _resign += 1
                     continue
                 cur = page.url or ""
@@ -469,16 +680,39 @@ class EngineMetaMixin:
                 try:
                     if (page.get_by_text("Use mobile number or email", exact=False).first.is_visible()
                             or page.get_by_text("Continue with email", exact=False).first.is_visible()
-                            or page.locator('input[type="email"], input[name*="email" i]').first.is_visible()):
+                            or page.get_by_text("Använd mobilnummer eller e-post", exact=False).first.is_visible()
+                            or page.get_by_text("Fortsätt med e-post", exact=False).first.is_visible()
+                            or page.locator('input[type="email"], input[name*="email" i], input[inputmode="email" i]').first.is_visible()):
                         reached_step = True
                         break
                 except Exception:
                     pass
             if not reached_step:
-                self.log('[⚠️] meta.ai click did not leave meta.ai (throttled); falling back to direct auth entry.')
+                # The click-through can be swallowed without navigating
+                # (verified headless 2026-10-17: trusted click returns ok but
+                # the SPA stays on meta.ai, a 403 API hints at bot-gating).
+                # A direct auth.meta.com goto now renders the SAME chooser
+                # (verified 2026-10-17: bare goto mints ?rcs= and shows "Log
+                # in or create an account" + "Use mobile number or email"),
+                # so continue through it — steps 3-4 below drive the chooser.
+                try:
+                    page.goto(_META_AUTH_URL, wait_until="domcontentloaded", timeout=60000)
+                    page.wait_for_timeout(2500)
+                    cur = page.url or ""
+                    if self._is_ig_bounce_url(cur):
+                        self.log('[⚠️] Direct auth entry bounced to Instagram — aborting Meta entry.')
+                        return False
+                    if "auth.meta.com" in cur or "facebook.com" in cur:
+                        self.log('[🌐] Click-through stalled; continued via direct auth.meta.com entry.')
+                        reached_step = True
+                except Exception:
+                    pass
+            if not reached_step:
+                self.log('[⚠️] meta.ai entry did not reach auth (throttled); falling back to direct auth entry.')
                 return False
 
-            # 3. Handle method selection on auth.meta.com redirect ("Use mobile number or email address" / "Continue with email")
+            # 3. Handle method selection on auth.meta.com redirect ("Use mobile number or email address" /
+            #    "Continue with email"; Swedish EU: "Använd mobilnummer eller e-postadress", verified 2026-10-16)
             method_clicked = False
             for _ in range(6):
                 # Check if remembered profile chooser appeared ("Use another profile" / "Use another account")
@@ -508,6 +742,11 @@ class EngineMetaMixin:
                     'button:has-text("Use email")',
                     'button:has-text("Continue with email")',
                     'div[role="button"]:has-text("Continue with email")',
+                    # Swedish EU (auth.meta.com chooser, verified 2026-10-16)
+                    'div[role="button"]:has-text("Använd mobilnummer eller e-post")',
+                    'button:has-text("Använd mobilnummer eller e-post")',
+                    'div:has-text("Använd mobilnummer eller e-postadress")',
+                    'button:has-text("Använd e-post")',
                 ]:
                     try:
                         el = page.locator(sel).first
@@ -522,7 +761,8 @@ class EngineMetaMixin:
 
                 for name in (
                     "Use mobile number or email address", "Use mobile number or email",
-                    "Continue with email", "Use email"
+                    "Continue with email", "Use email",
+                    "Använd mobilnummer eller e-postadress", "Använd mobilnummer eller e-post",
                 ):
                     try:
                         if self._try_click(page, name, timeout=2500):
@@ -562,7 +802,7 @@ class EngineMetaMixin:
                     pass
                 try:
                     head = page.get_by_role(
-                        "heading", name=re.compile(r"mobile number or email", re.IGNORECASE)
+                        "heading", name=re.compile(r"mobile number or email|mobilnummer eller", re.IGNORECASE)
                     ).first
                     if head.count() > 0 and head.is_visible():
                         fb = page.locator('input[autocomplete="username"]').first
@@ -570,7 +810,7 @@ class EngineMetaMixin:
                             self.log('[✅] meta.ai funnel reached the email step (renamed input).')
                             return True
                         tb = page.get_by_role(
-                            "textbox", name=re.compile(r"mobile number or email", re.IGNORECASE)
+                            "textbox", name=re.compile(r"mobile number or email|mobilnummer|e-post", re.IGNORECASE)
                         ).first
                         if tb.count() > 0 and tb.is_visible():
                             self.log('[✅] meta.ai funnel reached the email step (textbox role).')

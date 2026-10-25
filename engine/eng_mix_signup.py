@@ -45,7 +45,9 @@ class EngineSignupMixin:
                 t = (p.inner_text("body") or "").lower()
             except Exception:
                 return False
-            return "edit your meta ai details" in t or "name (optional)" in t
+            # Swedish EU: "Redigera dina Meta AI-uppgifter" / "Namn (valfritt)"
+            return ("edit your meta ai details" in t or "name (optional)" in t
+                    or "redigera dina meta ai-uppgifter" in t or "namn (valfritt)" in t)
 
         def _raise_if_denied() -> None:
             # Meta's "Access Denied - not allowed to access this page at this time"
@@ -66,7 +68,13 @@ class EngineSignupMixin:
             for sel in ('button:text-is("Confirm")',
                         'div[role="button"]:text-is("Confirm")',
                         'button:has-text("Confirm")',
-                        'div[role="button"]:has-text("Confirm")'):
+                        'div[role="button"]:has-text("Confirm")',
+                        # Swedish EU confirm label (unverified wording; safe — the
+                        # label only exists on the localized details screen).
+                        'button:text-is("Bekräfta")',
+                        'div[role="button"]:text-is("Bekräfta")',
+                        'button:has-text("Bekräfta")',
+                        'div[role="button"]:has-text("Bekräfta")'):
                 try:
                     el = p.locator(sel).first
                     if el.count() > 0 and el.is_visible():
@@ -77,6 +85,8 @@ class EngineSignupMixin:
                     continue
             if not clicked:
                 clicked = bool(self._try_click(p, "Confirm", timeout=3000))
+            if not clicked:
+                clicked = bool(self._try_click(p, "Bekräfta", timeout=3000))
             if not clicked:
                 self.log(f'[⚠️] Meta AI details: Confirm button not found '
                          f'(attempt {attempt + 1}/{tries}).')
@@ -137,22 +147,74 @@ class EngineSignupMixin:
             if st == "get_started":
                 self.log('[🎂] Learned screen: "Get started on Meta AI" (birthday + password).')
                 try:
-                    month = self.dob_month
-                    if str(month).isdigit():
-                        month = _cal.month_name[int(month)]
+                    sv_months = ("", "januari", "februari", "mars", "april", "maj", "juni",
+                                 "juli", "augusti", "september", "oktober", "november", "december")
+                    try:
+                        mi = int(self.dob_month)
+                        month = _cal.month_name[mi]
+                        month_local = sv_months[mi]
+                    except Exception:
+                        month, month_local = "", ""
                     day = str(int(self.dob_day))
                     year = str(self.dob_year)
-                    for label, value in (("Select Month", month), ("Select Day", day), ("Select Year", year)):
-                        cb = p.get_by_role("combobox", name=label, exact=True).first
-                        if cb.count() and value not in (cb.get_attribute("value") or ""):
-                            cb.click(timeout=4000)
-                            p.get_by_role("option", name=value, exact=True).first.click(timeout=4000)
-                            p.wait_for_timeout(300)
+                    # Swedish EU combobox labels: "Välj dag / Välj månad / Välj år"
+                    # (2026-10-16); option values are the bare day/year number and
+                    # the lowercase local month name ("oktober"). matching is
+                    # tolerant (exact then substring) so wrapped labels like
+                    # "Dag 16" / "År 1995" also resolve.
+                    for combo_labels, value_candidates in (
+                        (("Select Day", "Välj dag"), (day,)),
+                        (("Select Month", "Välj månad"), (month, month_local)),
+                        (("Select Year", "Välj år"), (year,)),
+                    ):
+                        cb = None
+                        for lbl in combo_labels:
+                            c = p.get_by_role("combobox", name=lbl, exact=True).first
+                            if c.count():
+                                cb = c
+                                break
+                        if cb is None or not cb.count():
+                            continue
+                        picked = False
+                        for val in value_candidates:
+                            if not val:
+                                continue
+                            try:
+                                cb.click(timeout=4000)
+                                opt = p.get_by_role("option", name=val, exact=True).first
+                                if not opt.count():
+                                    opt = p.get_by_role("option", name=val, exact=False).first
+                                if opt.count() and opt.is_visible():
+                                    opt.click(timeout=4000)
+                                    picked = True
+                                    break
+                            except Exception:
+                                continue
+                        if not picked:
+                            try:
+                                cb.click(timeout=3000)
+                                for val in value_candidates:
+                                    if val and p.evaluate(
+                                        """({v}) => {
+                                            const vs = String(v).trim().toLowerCase();
+                                            const opts = Array.from(document.querySelectorAll('[role="option"]'));
+                                            const o = opts.find(o => (o.innerText || '').trim().toLowerCase().includes(vs));
+                                            if (o) { o.scrollIntoView({block:'center'}); o.click(); return true; }
+                                            return false;
+                                        }""", {"v": val}):
+                                        picked = True
+                                        break
+                            except Exception:
+                                pass
                     self.log(f'[🎂] DOB set: {month} {day} {year}')
                     pw = p.get_by_role("textbox", name="Password", exact=True).first
+                    if not pw.count():
+                        pw = p.get_by_role("textbox", name="Lösenord", exact=True).first
                     pw.fill(self.password, timeout=4000)
                     p.wait_for_timeout(300)
                     nxt = p.get_by_role("button", name="Next", exact=True).first
+                    if not nxt.count():
+                        nxt = p.get_by_role("button", name="Nästa", exact=True).first
                     nxt.click(timeout=6000)
                     handled = True
                     p.wait_for_timeout(2000)
@@ -162,10 +224,14 @@ class EngineSignupMixin:
             elif st == "details":
                 break
             elif st == "edit_details" or (
-                    p.get_by_role("heading", name="Edit your Meta AI details").count() > 0):
+                    p.get_by_role("heading", name="Edit your Meta AI details").count() > 0
+                    or p.get_by_role("heading", name="Redigera dina Meta AI-uppgifter").count() > 0):
                 self.log('[✔] Learned screen: "Edit your Meta AI details" — confirming.')
                 try:
-                    p.get_by_role("button", name="Confirm", exact=True).first.click(timeout=6000)
+                    conf = p.get_by_role("button", name="Confirm", exact=True).first
+                    if not conf.count():
+                        conf = p.get_by_role("button", name="Bekräfta", exact=True).first
+                    conf.click(timeout=6000)
                     handled = True
                     p.wait_for_timeout(2500)
                 except Exception as e:
@@ -181,7 +247,7 @@ class EngineSignupMixin:
             self.name = self._sanitize_display_name(self.name)
         self.log('[🌐] Opening Meta account signup…')
 
-        # Low-fraud funnel first; meta.ai modal entry on retry (never a bare
+        # Low-fraud funnel first; meta.ai Log-in entry on retry (never a bare
         # auth.meta.com goto — that renders a different registration variant
         # without the modal waterfall/state).
         try:
@@ -209,6 +275,7 @@ class EngineSignupMixin:
                     or "where should we start" in body
                     or "what can i do for you" in body
                     or "sign up" in body
+                    or "log in" in body
                 ):
                     landed = True
                     break
@@ -225,7 +292,9 @@ class EngineSignupMixin:
             bounced = 0
             for _ in range(3):
                 tail = (p.inner_text("body") or "").lower()
-                if "sign in to get started" in tail or "log in or sign up to ask meta ai" in tail or "where should we start" in tail:
+                # Swedish EU modal: "Logga in för att komma igång" (2026-10-16)
+                if ("sign in to get started" in tail or "log in or sign up to ask meta ai" in tail
+                        or "where should we start" in tail or "logga in för att komma igång" in tail):
                     self.log('[🌐] Detected "Sign in to get started" modal — clicking "Sign up"…')
                     clicked_modal_signup = False
                     for sel in (
@@ -236,6 +305,11 @@ class EngineSignupMixin:
                         'button:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook"))',
                         'div[role="button"]:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook"))',
                         'a:has-text("Sign up"):not(:has-text("Instagram")):not(:has-text("Facebook"))',
+                        # Swedish EU "Registrera dig" (verified 2026-10-16)
+                        'div[role="dialog"] button:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook"))',
+                        'div[role="dialog"] [role="button"]:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook"))',
+                        'button:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook"))',
+                        'div[role="button"]:has-text("Registrera dig"):not(:has-text("Instagram")):not(:has-text("Facebook"))',
                     ):
                         try:
                             el = p.locator(sel).first
@@ -262,7 +336,8 @@ class EngineSignupMixin:
                         try:
                             p.evaluate("""() => {
                                 for (const el of document.querySelectorAll('button, div[role="button"], a, span')) {
-                                    if ((el.innerText || '').trim().toLowerCase() === 'sign up') {
+                                    const t = (el.innerText || '').trim().toLowerCase();
+                                    if (t === 'sign up' || t === 'registrera dig') {
                                         el.click(); return true;
                                     }
                                 }
@@ -293,6 +368,44 @@ class EngineSignupMixin:
                 else:
                     break
 
+            # New UI (2026-10-17): the signup modal is gone — clean meta.ai
+            # shows plain "Log in" buttons leading to the auth.meta.com
+            # chooser. Enter through them when still on meta.ai (the modal
+            # block above is then a no-op and the email block below runs on
+            # the chooser page).
+            try:
+                if "meta.ai" in (p.url or "").lower():
+                    _login_clicked = False
+                    # Role-based first: CSS :text-is("Log in") matches nothing
+                    # on the live page (verified headless 2026-10-17).
+                    for _nm in ("Log in", "Logga in"):
+                        try:
+                            if self._try_click(p, _nm, timeout=3000):
+                                _login_clicked = True
+                                break
+                        except Exception:
+                            pass
+                    if not _login_clicked:
+                        for _sel in (
+                            'button:has-text("Log in"):not(:has-text("Facebook")):not(:has-text("Instagram"))',
+                            '[role="button"]:has-text("Log in"):not(:has-text("Facebook")):not(:has-text("Instagram"))',
+                            'button:has-text("Logga in"):not(:has-text("Facebook")):not(:has-text("Instagram"))',
+                        ):
+                            try:
+                                _el = p.locator(_sel).first
+                                if _el.count() > 0 and _el.is_visible():
+                                    if not self._tap_or_click(p, _el):
+                                        _el.click(force=True)
+                                    _login_clicked = True
+                                    self.log(f'[✔] Clicked meta.ai "Log in" via {_sel}')
+                                    break
+                            except Exception:
+                                continue
+                    if _login_clicked:
+                        p.wait_for_timeout(3500)
+            except Exception:
+                pass
+
             # A Meta signup must never continue on an Instagram page.
             if self._is_ig_bounce_url(p.url):
                 raise RuntimeError(
@@ -310,6 +423,10 @@ class EngineSignupMixin:
                 'div[role="button"]:has-text("Use email")',
                 'button:has-text("Use email")',
                 '[aria-label*="mobile number or email" i]',
+                # Swedish EU chooser (verified 2026-10-16)
+                'div[role="button"]:has-text("Använd mobilnummer eller e-post")',
+                'button:has-text("Använd mobilnummer eller e-post")',
+                '[aria-label*="använd mobilnummer" i]',
             ]:
                 try:
                     el = p.locator(sel).first
@@ -322,7 +439,8 @@ class EngineSignupMixin:
             if clicked_email_btn:
                 break
             # Fallback by accessible role
-            for btn_name in ["Use mobile number or email", "Use mobile number or email address", "Use email"]:
+            for btn_name in ["Use mobile number or email", "Use mobile number or email address", "Use email",
+                             "Använd mobilnummer eller e-postadress", "Använd mobilnummer eller e-post"]:
                 if self._try_click(p, btn_name, timeout=2000):
                     clicked_email_btn = True
                     break
@@ -333,14 +451,19 @@ class EngineSignupMixin:
 
         # Fill email
         self._dismiss_blocking_dialogs(p)
+        # Fill email — Swedish EU field accessible name is "Mobilnummer eller
+        # e-post" (2026-10-16); the DOM input is type=text with inputmode=email
+        # and NO aria-label/placeholder, so the label-based fill needs the
+        # localized names.
         filled_email = False
-        for field_name in ["Mobile number or email", "Mobile number or email address", "Email", "mobile number"]:
+        for field_name in ("Mobile number or email", "Mobile number or email address", "Email", "mobile number",
+                           "Mobilnummer eller e-post", "Mobilnummer eller e-postadress", "E-post"):
             if self._try_fill(p, field_name, self.email, timeout=6000):
                 filled_email = True
                 break
         if not filled_email:
             try:
-                inp = p.locator('input[type="email"], input[name*="email" i], input[name*="contact" i], input[autocomplete="email"], input[aria-label*="email" i], input[aria-label*="mobile" i], input[placeholder*="email" i]').first
+                inp = p.locator('input[type="email"], input[inputmode="email"], input[name*="email" i], input[name*="contact" i], input[autocomplete="email"], input[autocomplete="username"][inputmode="email"], input[aria-label*="email" i], input[aria-label*="mobil" i], input[placeholder*="email" i], input[placeholder*="e-post" i]').first
                 if inp.is_visible():
                     self._clean_fill(p, inp, self.email)
                     filled_email = True
@@ -348,7 +471,8 @@ class EngineSignupMixin:
                 pass
         if not filled_email and self._dismiss_blocking_dialogs(p):
             # a consent modal was covering the field: retry once now that it is gone
-            for field_name in ["Mobile number or email", "Mobile number or email address", "Email", "mobile number"]:
+            for field_name in ("Mobile number or email", "Mobile number or email address", "Email", "mobile number",
+                               "Mobilnummer eller e-post", "Mobilnummer eller e-postadress", "E-post"):
                 if self._try_fill(p, field_name, self.email, timeout=6000):
                     filled_email = True
                     break
@@ -357,7 +481,9 @@ class EngineSignupMixin:
         else:
             self.log('[⚠️] Could not verify email field was populated.')
 
-        # Strictly click Continue (exclude Facebook and Instagram buttons)
+        # Strictly click Continue (exclude Facebook and Instagram buttons).
+        # Swedish EU button label: "Fortsätt" (verified 2026-10-16); "Fortsätt
+        # med Facebook/Instagram" must never be clicked.
         clicked_continue = False
         try:
             continue_btn = p.locator('button:has-text("Continue"):not(:has-text("Facebook")):not(:has-text("Instagram")), div[role="button"]:has-text("Continue"):not(:has-text("Facebook")):not(:has-text("Instagram"))').first
@@ -367,7 +493,17 @@ class EngineSignupMixin:
         except Exception:
             pass
         if not clicked_continue:
+            try:
+                continue_btn = p.locator('button:has-text("Fortsätt"):not(:has-text("Facebook")):not(:has-text("Instagram")), div[role="button"]:has-text("Fortsätt"):not(:has-text("Facebook")):not(:has-text("Instagram"))').first
+                if continue_btn.is_visible():
+                    self._human_click(p, continue_btn, 6000)
+                    clicked_continue = True
+            except Exception:
+                pass
+        if not clicked_continue:
             self._try_click(p, "Continue", timeout=6000)
+        if not clicked_continue:
+            self._try_click(p, "Fortsätt", timeout=6000)
         p.wait_for_timeout(4000)
 
         # Mobile: "Create a new Meta account?"
@@ -390,14 +526,24 @@ class EngineSignupMixin:
                 tail = (p.inner_text("body") or "").lower()
             except Exception:
                 tail = ""
+            # Swedish EU keywords (live 2026-10-16): "Kom igång med Meta AI"
+            # (DOB+password screen), "Födelsedatum", "Lösenord",
+            # "Spara inloggningsuppgifter", "Jag har redan ett konto",
+            # "Ange bekräftelsekoden".
             if any(k in tail for k in ("first name", "surname", "select day",
                                        "date of birth", "get started on meta",
+                                       "kom igång med meta", "födelsedatum",
+                                       "skapar ditt meta-konto", "vi skapar ditt meta-konto",
+                                       "spara inloggningsuppgifter",
                                        "we'll create your meta account", "save login info",
                                        "edit your meta", "i already have an account",
+                                       "jag har redan ett konto",
                                        "new password", "confirmation code",
+                                       "bekräftelsekod",
                                        "create a new meta account", "save your login",
                                        "finish creating", "not now", "i agree",
-                                       "key points you should know", "password")):
+                                       "key points you should know", "password",
+                                       "lösenord")):
                 advanced = True
                 break
             p.wait_for_timeout(2000)
@@ -434,17 +580,34 @@ class EngineSignupMixin:
                 p.wait_for_timeout(2000)
 
             # Date of birth
-            if self._try_wait_combo(p, "Select day", timeout=15000):
+            if self._try_wait_combo(p, "Select day", timeout=15000) or self._try_wait_combo(p, "Välj dag", timeout=6000):
                 self.log(f'[🎂] DOB: {self.dob_year}-{self.dob_month}-{self.dob_day}')
+                sv_months = ("", "januari", "februari", "mars", "april", "maj", "juni",
+                             "juli", "augusti", "september", "oktober", "november", "december")
+                import calendar as _cal2
+                try:
+                    _mi = int(self.dob_month)
+                    _month_en = _cal2.month_name[_mi]
+                except Exception:
+                    _mi, _month_en = 1, ""
+                _month_sv = sv_months[_mi] if _mi else ""
                 for _attempt in range(3):
                     try:
-                        self._combo(p, "Select day", self.dob_day)
-                        self._combo(p, "Select month", self.dob_month)
-                        self._combo(p, "Select year", self.dob_year)
+                        # English UI uses word months; Swedish EU uses the local
+                        # lowercase name ("oktober"); some variants are numeric.
+                        self._combo(p, "day", self.dob_day)
+                        self._combo(p, "dag", self.dob_day)
+                        if _month_en:
+                            self._combo(p, "month", _month_en.lower())
+                        self._combo(p, "månad", _month_sv)
+                        if _mi:
+                            self._combo(p, "month", str(_mi))
+                        self._combo(p, "year", self.dob_year)
+                        self._combo(p, "år", self.dob_year)
                     except Exception as exc:
                         self.log(f'[⚠️] DOB: {exc}')
                     y_text = p.evaluate("""() => {
-                        const el = document.querySelector('div[role="combobox"][aria-label*="year" i]');
+                        const el = document.querySelector('div[role="combobox"][aria-label*="year" i], div[role="combobox"][aria-label*="år"]');
                         return el ? (el.innerText || '') : '';
                     }""")
                     if self.dob_year in y_text or ("2026" not in y_text and len(y_text) > 0):
@@ -454,17 +617,19 @@ class EngineSignupMixin:
                 # New "Get started" funnel: password lives on the SAME screen and
                 # Next goes nowhere until it is filled — pre-fill before advancing.
                 self._prefill_getstarted_password(p)
-                self._advance(p, ["Next"], "combobox", "Select day")
+                self._advance(p, ["Next", "Nästa"], "combobox", "Select day")
                 p.wait_for_timeout(2000)
 
             # Password (mobile "New password"; desktop "Password";
-            # "Get started" funnel: unlabeled input filled directly)
+            # "Get started" funnel: unlabeled input filled directly; Swedish EU "Lösenord")
             self.log('[🔑] Setting password…')
             if not self._try_fill(p, "New password", self.password, timeout=20000):
                 if not self._try_fill(p, "Password", self.password, timeout=15000):
-                    self._prefill_getstarted_password(p)
-            if not self._advance(p, ["Next", "Continue"], "textbox", "New password"):
-                self._advance(p, ["Next", "Continue"], "textbox", "Password")
+                    if not self._try_fill(p, "Lösenord", self.password, timeout=15000):
+                        self._prefill_getstarted_password(p)
+            if not self._advance(p, ["Next", "Continue", "Nästa", "Fortsätt"], "textbox", "New password"):
+                if not self._advance(p, ["Next", "Continue", "Nästa", "Fortsätt"], "textbox", "Password"):
+                    self._advance(p, ["Next", "Continue", "Nästa", "Fortsätt"], "textbox", "Lösenord")
             self.log('[➡️] Password submitted.')
 
             # Desktop goes straight from password to "Edit your Meta AI details":
@@ -477,9 +642,12 @@ class EngineSignupMixin:
                     t = (p.inner_text("body") or "").lower()
                 except Exception:
                     return None
-                if "edit your meta ai details" in t or "name (optional)" in t:
+                # Swedish EU: "Redigera dina Meta AI-uppgifter" / "Namn (valfritt)"
+                if ("edit your meta ai details" in t or "name (optional)" in t
+                        or "redigera dina meta ai-uppgifter" in t or "namn (valfritt)" in t):
                     return "details"
                 if ("save your login info" in t or "save login info" in t
+                        or "spara inloggningsuppgifter" in t
                         or "finish creating your meta account" in t):
                     return "mobile"
                 return None
@@ -495,13 +663,16 @@ class EngineSignupMixin:
                 p.wait_for_timeout(250)
 
             if screen != "details":
-                # Mobile: "Save your login info?"
+                # Mobile: "Save your login info?" ("Spara inloggningsuppgifter" on EU Swedish)
                 if not self._try_click(p, "Not now", timeout=6000):
-                    self._try_click(p, "Save", timeout=4000)
+                    if not self._try_click(p, "Inte nu", timeout=4000):
+                        if not self._try_click(p, "Save", timeout=4000):
+                            self._try_click(p, "Spara", timeout=4000)
                 p.wait_for_timeout(1000)
 
                 # Mobile: "Finish creating your Meta account"
-                self._try_click(p, "Create account", timeout=8000)
+                if not self._try_click(p, "Create account", timeout=8000):
+                    self._try_click(p, "Skapa konto", timeout=8000)
                 # Poll for the details screen rather than a blind 5s sleep (mobile
                 # also passes through it on some variants).
                 for _ in range(40):
@@ -515,6 +686,8 @@ class EngineSignupMixin:
             for sel in (
                 'input[aria-label*="Name (optional)" i]',
                 'input[placeholder*="Name (optional)" i]',
+                'input[aria-label*="Namn" i]',
+                'input[placeholder*="Namn" i]',
                 'input[name*="name" i]',
             ):
                 try:
@@ -526,7 +699,9 @@ class EngineSignupMixin:
                 except Exception:
                     pass
             if not has_details:
-                name_input = self._visible(p, "textbox", "Name (optional)") or self._visible(p, "textbox", "Name")
+                name_input = (self._visible(p, "textbox", "Name (optional)")
+                              or self._visible(p, "textbox", "Name")
+                              or self._visible(p, "textbox", "Namn"))
                 if name_input is not None:
                     has_details = True
 
@@ -645,6 +820,7 @@ class EngineSignupMixin:
 
                         p.wait_for_timeout(1000)
                         self._try_click(p, "Confirm", timeout=6000)
+                        self._try_click(p, "Bekräfta", timeout=3000)
                         p.wait_for_timeout(2500)
 
                         # If clearing name still doesn't resolve after 2 attempts, cancel task and swap
@@ -658,6 +834,7 @@ class EngineSignupMixin:
                                     self.name = getattr(self, "name", "")
                                     p.wait_for_timeout(1000)
                                     self._try_click(p, "Confirm", timeout=6000)
+                                    self._try_click(p, "Bekräfta", timeout=3000)
                                     p.wait_for_timeout(2500)
                         continue
 
@@ -669,10 +846,11 @@ class EngineSignupMixin:
                             replacement = swap_hook("meta_username_rejected", cur_uname)
                             if replacement:
                                 try:
-                                    uname_inp = p.locator('input[aria-label*="Username" i], input[placeholder*="Username" i]').first
+                                    uname_inp = p.locator('input[aria-label*="Username" i], input[placeholder*="Username" i], input[aria-label*="Användarnamn" i], input[placeholder*="Användarnamn" i]').first
                                     if uname_inp.is_visible():
                                         self._clean_fill(p, uname_inp, replacement)
                                         self._try_click(p, "Confirm", timeout=6000)
+                                        self._try_click(p, "Bekräfta", timeout=3000)
                                         p.wait_for_timeout(2500)
                                         continue
                                 except Exception:
@@ -681,7 +859,7 @@ class EngineSignupMixin:
 
                     # If Confirm or details title is still visible, retry click
                     try:
-                        conf_btn = p.locator('button:has-text("Confirm"), div[role="button"]:has-text("Confirm")').first
+                        conf_btn = p.locator('button:has-text("Confirm"), div[role="button"]:has-text("Confirm"), button:has-text("Bekräfta"), div[role="button"]:has-text("Bekräfta")').first
                         if conf_btn.count() > 0 and conf_btn.is_visible():
                             self._tap_or_click(p, conf_btn, timeout=2000)
                             p.wait_for_timeout(2000)
@@ -698,7 +876,9 @@ class EngineSignupMixin:
         _last_beat = 0.0
         while time.time() < deadline and self.w.is_running:
             cb = (self._visible(p, "textbox", "Confirmation code")
-                  or self._visible(p, "textbox", "Code"))
+                  or self._visible(p, "textbox", "Code")
+                  or self._visible(p, "textbox", "Bekräftelsekod")
+                  or self._visible(p, "textbox", "Kod"))
             if cb is not None:
                 break
             # Meta's "Access Denied - you are not allowed to access this page at this
@@ -741,8 +921,9 @@ class EngineSignupMixin:
         except Exception:
             pass
         self._human_type(p, cb, code, timeout=10000)
-        if not self._advance(p, ["Next", "Continue"], "textbox", "Confirmation code"):
-            self._advance(p, ["Next", "Continue"], "textbox", "Code")
+        if not self._advance(p, ["Next", "Continue", "Nästa", "Fortsätt"], "textbox", "Confirmation code"):
+            if not self._advance(p, ["Next", "Continue", "Nästa", "Fortsätt"], "textbox", "Code"):
+                self._advance(p, ["Next", "Continue", "Nästa", "Fortsätt"], "textbox", "Bekräftelsekod")
         p.wait_for_timeout(6000)
         self.log('<font color="#00FF00"><b>[✔] Meta account confirmed.</b></font>')
 
@@ -774,15 +955,32 @@ class EngineSignupMixin:
                     "where should we start" in cur_body
                     or "what can i do for you" in cur_body
                     or "ask meta ai" in cur_body
+                    or "var ska vi börja" in cur_body
+                    or "vad kan jag göra för dig" in cur_body
+                    or "fråga meta ai" in cur_body
                 )
+                # Modal text both languages: on EU the modal is
+                # "Logga in för att komma igång" (2026-10-16).
                 modal_gone = ("sign in to get started" not in cur_body
-                              and "log in or sign up to ask meta ai" not in cur_body)
+                              and "log in or sign up to ask meta ai" not in cur_body
+                              and "logga in för att komma igång" not in cur_body
+                              and "logga in eller registrera dig" not in cur_body)
+                # New UI (2026-10-19): logged-out meta.ai has no modal, just a
+                # top-right "Log in" button, and its composer text matches the
+                # home markers — a visible Log in button means NOT signed in.
+                try:
+                    _login_btn = p.get_by_role("button", name=re.compile(r"^(log in|logga in)$", re.I)).first
+                    if _login_btn.count() > 0 and _login_btn.is_visible():
+                        modal_gone = False
+                except Exception:
+                    pass
                 if meta_home and modal_gone:
                     self.log('<font color="#00FF00"><b>[✔] Meta session live on meta.ai — deferring to the checkpoint pass (human verification + selfie).</b></font>')
                     return
-            # If a clean Continue/Next button is present (excluding Facebook/Instagram), advance
+            # If a clean Continue/Next button is present (excluding Facebook/Instagram), advance.
+            # Swedish EU button: "Fortsätt" / "Nästa" (never "Fortsätt med Facebook/Instagram").
             try:
-                cont_btn = p.locator('button:has-text("Continue"):not(:has-text("Facebook")):not(:has-text("Instagram")), div[role="button"]:has-text("Continue"):not(:has-text("Facebook")):not(:has-text("Instagram")), button:has-text("Next"):not(:has-text("Facebook")):not(:has-text("Instagram"))').first
+                cont_btn = p.locator('button:has-text("Continue"):not(:has-text("Facebook")):not(:has-text("Instagram")), div[role="button"]:has-text("Continue"):not(:has-text("Facebook")):not(:has-text("Instagram")), button:has-text("Next"):not(:has-text("Facebook")):not(:has-text("Instagram")), button:has-text("Fortsätt"):not(:has-text("Facebook")):not(:has-text("Instagram")), button:has-text("Nästa"):not(:has-text("Facebook")):not(:has-text("Instagram"))').first
                 if cont_btn.is_visible():
                     self._human_click(p, cont_btn, 6000)
                     p.wait_for_timeout(3000)

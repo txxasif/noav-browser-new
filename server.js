@@ -29,6 +29,8 @@ function optionalRoute(rel) {
 const handleIgCheck = optionalRoute('./server/routes-igcheck');
 const handleFollowMaker = optionalRoute('./server/routes-followmaker');
 const handleTg = optionalRoute('./server/routes-tg');
+const handleIgV2 = optionalRoute('./server/routes-igv2');
+const handleEmu = optionalRoute('./server/emu/dash');
 
 const handleLicense = require('./server/routes-license');
 const handleUpdates = require('./server/routes-updates');
@@ -46,7 +48,8 @@ const server = http.createServer((req, res) => {
   // not inside individual route blocks: a status read that ran before its own
   // start-block had set it would read whichever slot the PREVIOUS request left
   // active — so /api/meta-insta/status reported TG's worker as "running".
-  ctx.setEngine(pathname.indexOf('/api/tg/') === 0 ? 'tg' : 'metainsta');
+  ctx.setEngine(pathname.indexOf('/api/tg/') === 0 ? 'tg'
+    : (pathname.indexOf('/api/igv2/') === 0 ? 'igv2' : 'metainsta'));
 
   if (req.method !== 'GET' || (pathname.startsWith('/api/') && !pathname.endsWith('/status') && !pathname.endsWith('/events') && !pathname.endsWith('/accounts'))) {
     console.log(`[HTTP] ${req.method} ${pathname}`);
@@ -76,6 +79,12 @@ const server = http.createServer((req, res) => {
   if (handleFollowMaker(req, res, urlObj, pathname, ctx)) return;
   if (res.headersSent) return;
   if (handleMeta(req, res, urlObj, pathname, ctx)) return;
+  if (res.headersSent) return;
+  if (handleIgV2(req, res, urlObj, pathname, ctx)) return;
+  if (res.headersSent) return;
+  // Emulator (Redroid) dashboard: /api/emu/* — quick docker/adb calls, no
+  // engine slot (nothing long-running is spawned through ctx slots here).
+  if (handleEmu(req, res, urlObj, pathname, ctx)) return;
   if (res.headersSent) return;
   if (handleTg(req, res, urlObj, pathname, ctx)) return;
   if (res.headersSent) return;

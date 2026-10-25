@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from typing import Optional
@@ -20,7 +21,7 @@ class MailboxMixin:
 
     # Order tried when an inbox cannot be opened: the provider chosen in the dashboard first, then the
     # others. Only these three are offered (Yamin.bd and Guerrilla Mail are disabled).
-    _MAIL_FALLBACK_ORDER = ("mailfish", "mailtd", "grabmail")
+    _MAIL_FALLBACK_ORDER = ("mailfish", "mailtd", "grabmail", "tmailor")
 
     @staticmethod
     def _mail_enabled(name: str) -> bool:
@@ -122,6 +123,11 @@ class MailboxMixin:
             kind = "premium" if self._grabmail_premium else "public"
             self.log(f'[📧] grabmail.io inbox ({kind}): {email}')
             return email
+        if str(provider).lower() in ("tmailor", "tmailor_com"):
+            # Browser tab. Session = currentEmail (address + accesstoken), saved as tmailor_current
+            # so a later task can restore the same inbox into a tab.
+            self.mail_provider = "tmailor"
+            return super().open_tmailor()
         if str(provider).lower() in ("mailfish", "tempmail_fish", "fish"):
             self.mail_provider = "mailfish"
             from core import mailfish_api
@@ -172,7 +178,12 @@ class MailboxMixin:
             fresh = {"grabmail_email": self.email,
                      "grabmail_public": "" if getattr(self, "_grabmail_premium", False) else "1"}
         try:
-            if provider == "mailtd" and mail is not None and not mail.is_closed():
+            if provider == "tmailor" and mail is not None and not mail.is_closed():
+                cur = self._tmailor_current(mail)
+                if cur:
+                    fresh = {"tmailor_email": str(cur["email"]).strip().lower(),
+                             "tmailor_current": json.dumps(cur)}
+            elif provider == "mailtd" and mail is not None and not mail.is_closed():
                 fresh = mail.evaluate("""() => ({
                     tempmail_token: localStorage.getItem("tempmail_token") || "",
                     tempmail_account_id: localStorage.getItem("tempmail_account_id") || "",
@@ -205,6 +216,8 @@ class MailboxMixin:
 #             return email or None
         if str(provider).lower() in ("mailcf", "cloudflare", "cf"):
             return super().new_mailcf_address(timeout=timeout)
+        if str(provider).lower() in ("tmailor", "tmailor_com"):
+            return super().new_tmailor_address(timeout=timeout)
         if str(provider).lower() in ("mailfish", "tempmail_fish", "fish"):
             return super().new_mailfish_address(timeout=timeout)
         if str(provider).lower() in ("grabmail", "grabmail_io", "grab"):
@@ -295,6 +308,9 @@ class MailboxMixin:
                     seen=getattr(self, "_grabmail_seen", None),
                     subject_hint=subject_hint, prefer_len=prefer_len)
             return None
+        if str(provider).lower() in ("tmailor", "tmailor_com"):
+            return super().fetch_code_tmailor(keyword, timeout=timeout,
+                                              subject_hint=subject_hint, prefer_len=prefer_len)
         if str(provider).lower() in ("mailfish", "tempmail_fish", "fish"):
             if getattr(self, "_mailfish_api", False) and getattr(self, "email", ""):
                 from core import mailfish_api
@@ -374,4 +390,9 @@ class MailboxMixin:
     def open_grabmail(self):
         """Alias for the grabmail.io API provider (no browser tab)."""
         self.mail_provider = "grabmail"
+        return self._open_mail_once()
+
+    def open_tmailor(self):
+        """Alias for the tmailor.com browser-tab provider."""
+        self.mail_provider = "tmailor"
         return self._open_mail_once()

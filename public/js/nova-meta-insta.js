@@ -79,6 +79,7 @@ const MI_MAIL_PROVIDERS = [
   { value: 'mailcf', icon: 'fa-solid fa-envelope', color: 'var(--accent-green)', label: 'Cloudflare Catch-All (@lumencreative.site)', hint: 'Catch-All', disabled: true },
   { value: 'mailtd', icon: 'fa-solid fa-inbox', color: 'var(--accent-green)', label: 'mail.td' },
   { value: 'mailfish', icon: 'fa-solid fa-fish', color: '#38bdf8', label: 'tempmail.fish', hint: '(Clean domains)' },
+  { value: 'tmailor', icon: 'fa-solid fa-envelope-circle-check', color: '#fb7185', label: 'tmailor.com', hint: '(browser tab)' },
   { value: 'grabmail', icon: 'fa-solid fa-envelope-open-text', color: '#a3e635', label: 'grabmail.io', hint: '(API, no browser tab)' },
   // DISABLED (no longer offered): { value: 'guerrilla', icon: 'fa-solid fa-mask', color: '#a78bfa', label: 'Guerrilla Mail', hint: 'API, no browser tab' },
 ];
@@ -197,6 +198,7 @@ function miCreatorPanelHtml(def) {
         <button type="button" class="btn btn-secondary btn-sm" data-role="export-full" title="Save this list to a CSV file (passwords, cookies, mail sessions, 2FA)"><i class="fa-solid fa-download"></i> Export</button>
         <button type="button" class="btn btn-sm" data-role="import-open" title="Add accounts from a CSV file exported earlier" style="background: transparent; border: 1px solid transparent; color: var(--text-dim);"><i class="fa-solid fa-upload"></i> Import</button>
         ${k === 'ig' ? `<button type="button" class="btn btn-secondary btn-sm" data-role="check-health" title="Live-check saved Instagram accounts now (public profile lookup, no login) — dead ones get flagged Damaged after your OK"><i class="fa-solid fa-heart-pulse" style="color: var(--accent-green);"></i> Check health</button>` : ''}
+        ${k === 'ig' ? `<button type="button" class="btn btn-secondary btn-sm" data-role="copy-lines" title="Copy EVERY account that has cookies, one per line: username|password|datr=..; ig_did=..; sessionid=..; ds_user_id=..; rur=.."><i class="fa-solid fa-list"></i> Copy all lines</button>` : ''}
         ${k === 'ig' ? `<button type="button" class="btn btn-secondary btn-sm" data-role="purge-damaged" title="Delete only the damaged rows (Failed / Banned / dead session / 3+ failed submits) — healthy accounts stay"><i class="fa-solid fa-user-slash" style="color: #f87171;"></i> Remove damaged</button>` : ''}
         <button type="button" class="btn btn-secondary btn-sm" data-role="clear" title="Delete EVERY account in THIS list — saved data is gone (files on disk stay)"><i class="fa-solid fa-trash-can"></i> Clear list</button>
         <button type="button" class="btn btn-secondary btn-sm" data-role="deep-clean" title="Delete orphaned session files, cookies and dead browser profiles from DISK — your saved account list is NOT touched. Stop the engine first."><i class="fa-solid fa-broom"></i> Clean files</button>
@@ -397,7 +399,7 @@ function miCreatorPanelHtml(def) {
         </div>
 
         <div style="min-width: 170px;">
-          <input type="text" class="form-control" data-role="search" placeholder="Filter results..." style="font-size: 0.8rem; padding: 0.35rem 0.75rem;">
+          <input type="search" name="mi-filter-${k}" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" autocapitalize="off" spellcheck="false" class="form-control" data-role="search" placeholder="Filter results..." style="font-size: 0.8rem; padding: 0.35rem 0.75rem;">
         </div>
       </div>
     </div>
@@ -725,6 +727,7 @@ function createCreatorWorkspace(root, def, state, shared) {
     btnImportOpen: q('import-open'),
     btnPurge: q('purge-damaged'),
     btnCheckHealth: q('check-health'),
+    btnCopyLines: q('copy-lines'),
     btnClear: q('clear'),
     btnDeepClean: q('deep-clean'),
     statTotal: q('stat-total'),
@@ -910,7 +913,7 @@ function createCreatorWorkspace(root, def, state, shared) {
           <td data-col="name">${escapeHtml(a.name || '—')}</td>
           <td data-col="email" class="mono"><span>${escapeHtml(a.email || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copyemail="${a.id}" title="Copy email" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-copy"></i></button></td>
           <td data-col="password" class="mono"><span title="Use Copy for the full combo">${escapeHtml(masked || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copypass="${a.id}" title="Copy password" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-copy"></i></button></td>
-          <td data-col="cookies" class="mono"><span title="${escapeHtml(cVal || '—')}">${escapeHtml(cVal.slice(0, 20) + (cVal.length > 20 ? '…' : '') || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copyrawcookie="${a.id}" title="Copy cookies string" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-cookie"></i></button></td>
+          <td data-col="cookies" class="mono"><span title="${escapeHtml(cVal || '—')}">${escapeHtml(cVal.slice(0, 20) + (cVal.length > 20 ? '…' : '') || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copyrawcookie="${a.id}" title="Copy cookies only (datr=..; ig_did=..; sessionid=..; ds_user_id=..; rur=..)" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-cookie"></i></button> <button type="button" class="btn btn-secondary btn-sm" data-copyline="${a.id}" title="Copy one line: username|password|datr=..; ig_did=..; sessionid=..; ds_user_id=..; rur=.." style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-list"></i></button></td>
           <td data-col="health">${miHealthBadge(a)}</td>
           <td data-col="created" style="color: var(--text-muted); font-size: 0.78rem; white-space: nowrap;">${escapeHtml(a.created_at || '—')}</td>
           <td data-col="actions"><div class="metainsta-actions">
@@ -992,6 +995,13 @@ function createCreatorWorkspace(root, def, state, shared) {
       if (d.copypass !== undefined) return navigator.clipboard.writeText(a.password || '').then(() => showToast('Password copied!', 'success'));
       if (d.copyuname !== undefined) return navigator.clipboard.writeText(a.instagram_username || a.username || '').then(() => showToast('Username copied!', 'success'));
       if (d.copyemail !== undefined) return navigator.clipboard.writeText(a.email || '').then(() => showToast('Email copied!', 'success'));
+      if (d.copyline !== undefined) {
+        const uname = a.instagram_username || a.username || '';
+        const ck = (a.cookies || a.cookie || '').replace(/\s+/g, ' ').trim();
+        if (!ck) return showToast('No cookies found.', 'warning');
+        const line = `${uname}|${a.password || ''}|${ck}`;
+        return navigator.clipboard.writeText(line).then(() => showToast('Line copied!', 'success'));
+      }
       if (d.copyrawcookie !== undefined) {
         return (a.cookies || a.cookie) ? navigator.clipboard.writeText(a.cookies || a.cookie).then(() => showToast('Cookies copied!', 'success')) : showToast('No cookies found.', 'warning');
       }
@@ -1441,6 +1451,17 @@ function createCreatorWorkspace(root, def, state, shared) {
     });
   }
 
+  if (els.btnCopyLines) {
+    els.btnCopyLines.addEventListener('click', () => {
+      const lines = myAccounts()
+        .map((a) => ({ u: a.instagram_username || a.username || '', p: a.password || '', c: String(a.cookies || a.cookie || '').replace(/\s+/g, ' ').trim() }))
+        .filter((r) => r.u && r.c)
+        .map((r) => `${r.u}|${r.p}|${r.c}`);
+      if (!lines.length) return showToast('No accounts with cookies to copy.', 'warning');
+      navigator.clipboard.writeText(lines.join('\n')).then(() => showToast(`${lines.length} line(s) copied (username|password|cookies)`, 'success'));
+    });
+  }
+
   if (els.btnCheckHealth) {
     let checking = false;
     els.btnCheckHealth.addEventListener('click', async () => {
@@ -1636,6 +1657,8 @@ function createCreatorWorkspace(root, def, state, shared) {
   }
 
   if (els.search) els.search.addEventListener('input', debounce(() => { page = 1; renderResults(); }, 200));
+  // Chrome autofill can drop a saved value (e.g. a number) into the filter and hide every row.
+  if (els.search) { els.search.value = ''; setTimeout(() => { if (els.search.value && document.activeElement !== els.search) { els.search.value = ''; renderResults(); } }, 400); }
   if (els.perPage) els.perPage.addEventListener('change', () => { page = 1; renderResults(); });
   if (els.sort) els.sort.addEventListener('change', () => { currentSort = els.sort.value; page = 1; renderResults(); });
 
@@ -1803,8 +1826,21 @@ function initMetaInsta() {
         state.running = state.meta_running || state.ig_running;
         state.engineOk = s.engineOk !== false;
         if (s.mode === 'meta' || s.mode === 'meta-ig') state.activeMode = s.mode;
-        state.accounts = ((acc && acc.accounts) || [])
-          .filter((a) => String((a && a.target) || '') !== 'telegram');
+        // Keep the last good list when a poll fails/returns junk (busy server
+        // mid-run) — wiping it made the list vanish until a manual reload.
+        if (acc && Array.isArray(acc.accounts) && !acc.error) {
+          const next = acc.accounts
+            .filter((a) => String((a && a.target) || '') !== 'telegram');
+          // The account file is briefly empty while the store re-syncs: accept
+          // an empty list only on the 2nd consecutive empty poll.
+          if (next.length === 0 && state.accounts.length > 0 && !state._emptyOnce) {
+            state._emptyOnce = true;
+            setTimeout(refreshShared, 1500);
+          } else {
+            state._emptyOnce = false;
+            state.accounts = next;
+          }
+        }
       } catch (e) {
         state.running = false;
         state.meta_running = false;

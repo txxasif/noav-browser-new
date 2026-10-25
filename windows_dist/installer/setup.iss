@@ -43,6 +43,7 @@ Source: "..\server.js"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\server\*"; DestDir: "{app}\server"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\pipelines\*"; DestDir: "{app}\pipelines"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\tg\*"; DestDir: "{app}\tg"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\emu\*"; DestDir: "{app}\emu"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 ; .py* wildcard: matches worker.py (dev build) or worker.pyc (protected build).
 Source: "..\worker.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\runner.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
@@ -66,6 +67,7 @@ Source: "..\run_cookie_cycle.py*"; DestDir: "{app}"; Flags: ignoreversion skipif
 Source: "..\run_native_cycle.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\run_pool_2fa_cycle.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\run_fastpay_pool_cycle.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\run_igv2.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\tg_fastpay.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\tg_join_bot.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\tg_manager_cli.py*"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist

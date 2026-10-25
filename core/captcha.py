@@ -73,8 +73,32 @@ def _meta_ip_blocked(page_or_body, url: str = "") -> bool:
             or "try again later" in b)
 
 
-_COOKIE_CHOICE_BUTTONS = ("Decline optional cookies", "Only allow essential cookies",
-                          "Allow essential and optional cookies", "Allow all cookies")
+_COOKIE_CHOICE_BUTTONS = (
+    "Decline optional cookies",
+    # Live EU Swedish consent button is "Neka valfria cookies" (2026-10-16,
+    # Stockholm IP). "Avvisa valfria cookies" kept as an alias.
+    "Neka valfria cookies",
+    "Only allow essential cookies",
+    "Allow essential and optional cookies",
+    "Allow all cookies",
+    # Localized EU variants (Swedish, German, French, Spanish, Italian, Polish, Portuguese)
+    "Avvisa valfria cookies",
+    "Tillåt endast nödvändiga cookies",
+    "Tillåt alla cookies",
+    "Optionale Cookies ablehnen",
+    "Nur essenzielle Cookies erlauben",
+    "Alle Cookies erlauben",
+    "Refuser les cookies optionnels",
+    "Autoriser tous les cookies",
+    "Rechazar cookies opcionales",
+    "Permitir todas las cookies",
+    "Rifiuta cookie facoltativi",
+    "Consenti tutti i cookie",
+    "Odrzuć opcjonalne pliki cookie",
+    "Zezwól na wszystkie pliki cookie",
+    "Recusar cookies opcionais",
+    "Permitir todos os cookies",
+)
 
 
 class CaptchaMixin:
@@ -89,17 +113,72 @@ class CaptchaMixin:
             return False
         if "/privacy/consent" not in (parsed.path or "").lower():
             return False
+
+        clicked_nm = None
         for nm in _COOKIE_CHOICE_BUTTONS:
             try:
                 btn = page.get_by_role("button", name=nm, exact=True).first
                 if btn.count() and btn.is_visible():
                     btn.click(timeout=4000)
+                    clicked_nm = nm
                     break
             except Exception:
                 continue
-        else:
+
+        # If Playwright get_by_role missed due to container scrolling or custom roles:
+        if not clicked_nm and hasattr(page, "evaluate"):
+            try:
+                clicked_nm = page.evaluate("""() => {
+                    const targets = [
+                        'decline optional cookies', 'only allow essential cookies',
+                        'allow essential and optional cookies', 'allow all cookies', 'allow all',
+                        'neka valfria cookies', 'avvisa valfria cookies',
+                        'tillåt endast nödvändiga cookies', 'tillåt alla cookies',
+                        'optionale cookies ablehnen', 'nur essenzielle cookies erlauben', 'alle cookies erlauben',
+                        'refuser les cookies optionnels', 'autoriser tous les cookies',
+                        'rechazar cookies opcionales', 'permitir todas las cookies',
+                        'rifiuta cookie facoltativi', 'consenti tutti i cookie',
+                        'odrzuć opcjonalne pliki cookie', 'zezwól na wszystkie pliki cookie',
+                        'recusar cookies opcionais', 'permitir todos os cookies'
+                    ];
+                    const isTarget = (t) => {
+                        const s = (t || '').trim().toLowerCase();
+                        return targets.some(target => s === target || s.includes(target));
+                    };
+                    const scrollables = Array.from(document.querySelectorAll('div, [role="dialog"], section, body'));
+                    scrollables.forEach(el => {
+                        if (el.scrollHeight > el.clientHeight && el.clientHeight > 100) {
+                            el.scrollTop = el.scrollHeight;
+                        }
+                    });
+                    window.scrollTo(0, document.body.scrollHeight);
+                    const candidates = Array.from(document.querySelectorAll('div[role="button"], button, a, [role="button"]'));
+                    for (const b of candidates) {
+                        if (isTarget(b.innerText || b.textContent)) {
+                            b.scrollIntoView({block: 'center', inline: 'center'});
+                            const r = b.getBoundingClientRect();
+                            const cx = r.left + r.width / 2;
+                            const cy = r.top + r.height / 2;
+                            ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(evt => {
+                                try {
+                                    const ev = evt.startsWith('pointer')
+                                        ? new PointerEvent(evt, {bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, pointerId: 1, pointerType: 'mouse', isPrimary: true})
+                                        : new MouseEvent(evt, {bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy});
+                                    b.dispatchEvent(ev);
+                                } catch(e) {}
+                            });
+                            try { b.click(); } catch(e) {}
+                            return (b.innerText || '').trim();
+                        }
+                    }
+                    return null;
+                }""")
+            except Exception:
+                clicked_nm = None
+
+        if not clicked_nm:
             return False
-        self.log('[🍪] Meta cookie-choice page (EU) — declined optional cookies.')
+        self.log(f'[🍪] Meta cookie-choice page (EU) — submitted cookie choice ("{clicked_nm}").')
         for _ in range(12):                         # leave the consent page, ~6s max
             page.wait_for_timeout(500)
             try:
@@ -122,15 +201,22 @@ class CaptchaMixin:
             if hasattr(page, "evaluate"):
                 has_prompt = bool(page.evaluate("""() => {
                     const t = (document.body ? document.body.innerText : '').toLowerCase();
+                    // English body check kept from the original detector.
                     if (t.includes('save your login info') || t.includes('save login info')) return true;
+                    // Swedish: the signup DOB screen itself carries a CHECKBOX labelled
+                    // 'Spara inloggningsuppgifter' — a false prompt. Only count the
+                    // phrase when it sits inside a dialog (the modal variant).
                     for (const d of document.querySelectorAll('[role="dialog"], [aria-modal="true"]')) {
                         const dt = (d.innerText || '').toLowerCase();
-                        if (dt.includes('save your login info') || dt.includes('save login info') || dt.includes('save your login')) {
+                        if (dt.includes('save your login info') || dt.includes('save login info') || dt.includes('save your login') || dt.includes('spara inloggningsuppgifter')) {
                             return true;
                         }
                     }
                     return false;
                 }"""))
+            elif hasattr(page, "inner_text"):
+                body_t = (page.inner_text("body") or "").lower()
+                has_prompt = "save your login info" in body_t or "save login info" in body_t
             elif hasattr(page, "inner_text"):
                 body_t = (page.inner_text("body") or "").lower()
                 has_prompt = "save your login info" in body_t or "save login info" in body_t
@@ -143,7 +229,7 @@ class CaptchaMixin:
         self.log('[💾] "Save your login info?" dialog detected — dismissing…')
 
         # 1. Try Playwright locators for Save or Not now
-        for btn_text in ("Save", "Not now"):
+        for btn_text in ("Save", "Not now", "Spara", "Inte nu"):
             for sel in (
                 f'button:has-text("{btn_text}")',
                 f'div[role="button"]:has-text("{btn_text}")',
@@ -167,12 +253,12 @@ class CaptchaMixin:
                 res = page.evaluate("""() => {
                     const isTarget = (t) => {
                         const s = (t || '').trim().toLowerCase();
-                        return s === 'save' || s === 'not now';
+                        return s === 'save' || s === 'not now' || s === 'spara' || s === 'inte nu';
                     };
                     const dialogs = document.querySelectorAll('[role="dialog"], [aria-modal="true"], div');
                     for (const d of dialogs) {
                         const dt = (d.innerText || '').toLowerCase();
-                        if (dt.includes('save your login info') || dt.includes('save login info')) {
+                        if (dt.includes('save your login info') || dt.includes('save login info') || dt.includes('spara inloggningsuppgifter')) {
                             for (const b of d.querySelectorAll('button, div[role="button"], span')) {
                                 if (isTarget(b.innerText)) {
                                     b.scrollIntoView({block: 'center'});
@@ -216,8 +302,12 @@ class CaptchaMixin:
             body = (p.inner_text("body") or "").lower()
         except Exception:
             return False
+        # Swedish EU: the re-login screens render localized (unverified wording,
+        # conservative additions — they only engage when the Swedish text shows).
         return ("log in with your meta account" in body or "use another account" in body
-                or ("check your email" in body and "enter the code we sent" in body))
+                or "logga in med ditt meta-konto" in body or "använd ett annat konto" in body
+                or ("check your email" in body and "enter the code we sent" in body)
+                or ("kolla din e-post" in body and "ange koden vi skickade" in body))
 
     def _meta_login_challenge(self, p) -> bool:
         """Meta sometimes asks the account to log in again right after signup / the human check:
@@ -233,10 +323,12 @@ class CaptchaMixin:
             return False
         if "check your email" not in body or not (
                 "enter the code we sent" in body or "enter password instead" in body):
-            return False
+            if not ("kolla din e-post" in body and "ange koden" in body):
+                return False
         self.log('[🔐] Meta asks to log in again (email code screen).')
         pw = getattr(self, "password", None)
-        if pw and self._try_click(p, "Enter password instead", timeout=4000):
+        if pw and (self._try_click(p, "Enter password instead", timeout=4000)
+                   or self._try_click(p, "Ange lösenord istället", timeout=4000)):
             for _ in range(10):                       # wait (<=3s) for the password box
                 try:
                     if p.locator('input[type="password"]').first.is_visible():
@@ -252,9 +344,9 @@ class CaptchaMixin:
                     filled = True
             except Exception:
                 pass
-            if filled or self._try_fill(p, "Password", pw, timeout=4000):
+            if filled or self._try_fill(p, "Password", pw, timeout=4000) or self._try_fill(p, "Lösenord", pw, timeout=4000):
                 self.log('[🔐] Logging in again with the password…')
-                self._try_click(p, "Log in", timeout=5000)
+                self._try_click(p, "Log in", timeout=5000) or self._try_click(p, "Logga in", timeout=5000)
                 self._poll_checkpoint_settled(p, timeout=10)
                 self._dismiss_save_login_info(p)
                 return True
@@ -265,12 +357,13 @@ class CaptchaMixin:
             code = None
         if code:
             self.log('[🔐] Logging in again with the emailed code…')
-            if not self._try_fill(p, "Code", str(code), timeout=5000):
+            if not (self._try_fill(p, "Code", str(code), timeout=5000)
+                    or self._try_fill(p, "Kod", str(code), timeout=5000)):
                 try:
                     p.locator('input').first.fill(str(code), timeout=4000)
                 except Exception:
                     pass
-            self._try_click(p, "Log in", timeout=5000)
+            self._try_click(p, "Log in", timeout=5000) or self._try_click(p, "Logga in", timeout=5000)
             self._poll_checkpoint_settled(p, timeout=10)
             self._dismiss_save_login_info(p)
         else:
@@ -1251,7 +1344,17 @@ class CaptchaMixin:
                 and "error=" not in cur_url
                 and "sign in to get started" not in cur_body
             )
-            has_checkpoint = self._has_human_check(p) or "confirm" in cur_body or "checkpoints" in cur_url
+            _path = (urlparse(cur_url).path or "").lower()
+            if "/privacy/consent" in _path:
+                self._dismiss_cookie_choice(p)
+                cur_url = (p.url or "").lower()
+                _path = (urlparse(cur_url).path or "").lower()
+            has_checkpoint = (
+                self._has_human_check(p)
+                or "/checkpoint" in _path
+                or ("confirm" in cur_body and "/privacy" not in _path)
+                or ("checkpoints" in cur_url and "/privacy/consent" not in cur_url)
+            )
             if is_meta_ai_success and not has_checkpoint:
                 self.log('<font color="#00FF00"><b>[✔] Meta session authenticated on meta.ai naturally.</b></font>')
                 return True
@@ -1361,8 +1464,11 @@ class CaptchaMixin:
                     self._maybe_accept_meta_terms(p)
                     self._wait_meta_provisioned(p, timeout=45)
                     return True
-            if (not self._has_human_check(p) and "checkpoints" not in (p.url or "")
-                    and not self._needs_meta_relogin(p)):
+            if (not self._has_human_check(p) and not self._needs_meta_relogin(p)
+                    and ("/checkpoint" not in _path)
+                    and ("checkpoints" not in (p.url or "") or "/privacy/consent" in (p.url or ""))):
+                if "/privacy/consent" in _path:
+                    self._dismiss_cookie_choice(p)
                 self.log('<font color="#00FF00"><b>[✔] Meta human verification cleared.</b></font>')
                 self._maybe_accept_meta_terms(p)
                 self._wait_meta_provisioned(p, timeout=45)
@@ -2059,8 +2165,10 @@ class CaptchaMixin:
         if self._dismiss_cookie_choice(page):
             return True
         try:
-            # 1. "Finish creating your Meta account" -> "Create account" button
+            # 1. "Finish creating your Meta account" -> "Create account" button ("Skapa konto" on EU Swedish)
             btn = page.get_by_role("button", name="Create account").first
+            if not btn.is_visible():
+                btn = page.get_by_role("button", name="Skapa konto").first
             if btn.is_visible():
                 btn.click()
                 self.log('<font color="#00FF00"><b>[✔] Meta: clicked "Create account".</b></font>')
@@ -2072,8 +2180,10 @@ class CaptchaMixin:
             pass
 
         try:
-            # 2. "Save your login info?" -> "Not now"
+            # 2. "Save your login info?" -> "Not now" ("Inte nu" on EU Swedish)
             btn = page.get_by_role("button", name="Not now").first
+            if not btn.is_visible():
+                btn = page.get_by_role("button", name="Inte nu").first
             if btn.is_visible():
                 btn.click()
                 self.log('[✔] Meta: clicked "Not now".')
@@ -2097,6 +2207,48 @@ class CaptchaMixin:
                             return True
                     except Exception:
                         pass
+        except Exception:
+            pass
+
+        try:
+            # 4. EU Meta AI terms dialog ('Welcome to Meta AI' / 'agree to Meta's AI terms' -> 'Continue').
+            # Live EU Swedish 2026-10-16: heading "Välkommen till Meta AI", button "Fortsätt",
+            # and the legalese link <a href="…/legal/eu-ai-terms"> — the href trigger is language-proof.
+            if (page.get_by_text("Welcome to Meta AI", exact=False).count() > 0
+                    or page.get_by_text("agree to Meta's AI terms", exact=False).count() > 0
+                    or page.get_by_text("Välkommen till Meta AI", exact=False).count() > 0
+                    or page.get_by_text("Willkommen bei Meta AI", exact=False).count() > 0
+                    or page.get_by_text("Bienvenue dans Meta AI", exact=False).count() > 0
+                    or page.get_by_text("Benvenuto su Meta AI", exact=False).count() > 0
+                    or page.locator('a[href*="eu-ai-terms"]').count() > 0):
+                for nm in ("Continue", "Fortsätt", "Weiter", "Continuer", "Continuar", "Continua", "Fortsæt"):
+                    try:
+                        btn = page.get_by_role("button", name=nm).first
+                        if btn.is_visible():
+                            btn.click()
+                            self.log('<font color="#00FF00"><b>[✔] Meta: accepted EU Meta AI terms ("Continue").</b></font>')
+                            page.wait_for_timeout(3000)
+                            return True
+                    except Exception:
+                        pass
+                try:
+                    clicked = page.evaluate("""() => {
+                        const btns = Array.from(document.querySelectorAll('button'));
+                        for (const b of btns) {
+                            const t = (b.innerText || '').trim().toLowerCase();
+                            if (t === 'continue' || t === 'fortsätt' || t === 'forts\u00e6t' || t === 'weiter' || t === 'continuer' || t === 'continua') {
+                                b.click();
+                                return true;
+                            }
+                        }
+                        return false;
+                    }""")
+                    if clicked:
+                        self.log('<font color="#00FF00"><b>[✔] Meta: accepted EU Meta AI terms via JS fallback.</b></font>')
+                        page.wait_for_timeout(3000)
+                        return True
+                except Exception:
+                    pass
         except Exception:
             pass
         return False

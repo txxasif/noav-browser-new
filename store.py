@@ -34,6 +34,7 @@ def _has_readable_mailbox(extra) -> int:
               or mt.get("mailfish_email") and mt.get("mailfish_auth_key")
               or mt.get("tempmail_token") and mt.get("tempmail_account_id")
               or mt.get("yamin_email") or mt.get("guerrilla_email")
+              or mt.get("grabmail_email")
               or mt.get("mailcf_email") and mt.get("mailcf_token"))
         return 1 if ok else 0
     except Exception:
@@ -508,6 +509,94 @@ def mark_meta_list_challenged(rec_id: str) -> None:
                 (status, attempts, now, now, rec_id)
             )
         sync_files()
+
+
+def remove_meta_list_account(rec_id: str, reason: str = "dead_end") -> None:
+    """Delete a Meta-list row that hit a hard dead end (human check).
+
+    The account is unusable — keeping it only makes the v2 worker retry it
+    later. The removal is audited in data/igv2_removed.json so the operator can
+    still see what was dropped and why.
+    """
+    conn = _conn()
+    with _lock:
+        row = conn.execute("SELECT * FROM accounts WHERE id = ? LIMIT 1", (rec_id,)).fetchone()
+        rec = db.dict_from_row(row) if row else None
+        with conn:
+            conn.execute("DELETE FROM accounts WHERE id = ?", (rec_id,))
+        sync_files()
+        # belt and braces: accounts.json is rebuilt from the DB, but a stale
+        # copy is what the dashboard reads first.
+        try:
+            recs = json.load(open(ACCOUNTS_JSON, encoding="utf-8"))
+            kept = [r for r in recs if str(r.get("id")) != str(rec_id)]
+            if len(kept) != len(recs):
+                with open(ACCOUNTS_JSON, "w", encoding="utf-8") as fh:
+                    json.dump(kept, fh, indent=2)
+        except Exception:
+            pass
+    if rec:
+        try:
+            import os as _os
+            audit = _os.path.join(DATA_DIR, "igv2_removed.json")
+            items = []
+            if _os.path.exists(audit):
+                try:
+                    items = json.load(open(audit, encoding="utf-8")) or []
+                except Exception:
+                    items = []
+            items.append({
+                "id": rec_id, "email": rec.get("email"), "username": rec.get("username"),
+                "reason": reason, "removed_at": time.time(),
+            })
+            with open(audit, "w", encoding="utf-8") as fh:
+                json.dump(items[-500:], fh, indent=2)
+        except Exception:
+            pass
+
+
+def save_igv2_result(rec_id: str, instagram_username: str, cookies: str) -> None:
+    """Bank an IG Creator v2 result (emulator onboarding + cookie mint).
+
+    With cookies the row joins the IG pool drain surface:
+    platform Meta+Instagram + status Created + non-empty cookies is exactly
+    what count_ig_creator_account/pop_ig_creator_account select. Without
+    cookies (mint challenged) the handle is still recorded but the pool
+    skips the row until a later mint fills it in.
+    """
+    cookies = (cookies or "").strip()
+    # NO COOKIES -> NO IG ACCOUNT. A row without a session is useless to the
+    # pool (every drain task needs sessionid) and it inflates the IG list with
+    # dead entries. Revert it to MetaCreated so it can be retried instead.
+    if not cookies:
+        conn = _conn()
+        with _lock:
+            with conn:
+                conn.execute(
+                    "UPDATE accounts SET platform = 'Meta', status = 'MetaCreated', "
+                    "claimed_at = NULL WHERE id = ?", (rec_id,))
+            sync_files()
+        return False
+
+    conn = _conn()
+    with _lock:
+        with conn:
+            conn.execute(
+                "UPDATE accounts SET platform = 'Meta+Instagram', status = 'Created', "
+                "username = ?, instagram_username = ?, cookies = ?, "
+                "attempts = 0, claimed_at = NULL, challenged_at = NULL WHERE id = ?",
+                (instagram_username, instagram_username, cookies, rec_id)
+            )
+        sync_files()
+    if cookies:
+        try:
+            os.makedirs(os.path.join(AI_DIR, "cookies"), exist_ok=True)
+            safe = "".join(c for c in str(rec_id) if c.isalnum() or c in "@._-")
+            with open(os.path.join(AI_DIR, "cookies", f"cookies_{safe}.txt"), "w",
+                      encoding="utf-8") as fh:
+                fh.write(cookies)
+        except Exception:
+            pass
 
 
 def restore_ig_creator_account(rec_id: str, rotate: bool = False) -> None:
@@ -1000,9 +1089,13 @@ def purge_damaged(kind: str = "ig") -> int:
         with conn:
             scope = ("status = 'MetaCreated'" if kind == "meta"
                      else "(status IS NULL OR status != 'MetaCreated')")
+            # NEVER delete a row that still holds a live IG session: a freshly
+            # banked account (Created + sessionid) was purged twice while the
+            # v2 pipeline was being tested, silently draining the pool.
             cur = conn.execute(
                 f"DELETE FROM accounts WHERE (target != 'telegram' OR target IS NULL)"
                 f" AND {scope}"
+                f" AND (cookies IS NULL OR cookies NOT LIKE '%sessionid=%')"
                 f" AND (status IN ('Failed', 'Banned')"
                 f" OR attempts >= {MAX_SUBMIT_ATTEMPTS}"
                 f" OR extra LIKE 'Dead:%' OR extra LIKE '%dead_reason%')")

@@ -60,6 +60,8 @@ class MetaBaseMixin:
             self.mail_provider = "mailfish"
         elif norm_mail in ("grabmail", "grabmail_io", "grab"):
             self.mail_provider = "grabmail"
+        elif norm_mail in ("tmailor", "tmailor_com"):
+            self.mail_provider = "tmailor"
         # elif norm_mail in ("guerrilla", "guerrillamail", "gm"):
         #     self.mail_provider = "guerrilla"
         else:

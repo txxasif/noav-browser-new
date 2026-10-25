@@ -42,6 +42,20 @@ class FakePage:
     def inner_text(self, sel):
         return "allow the use of cookies from meta?"
 
+    def get_by_text(self, text, exact=False):
+        class _TextMatch:
+            def __init__(self, page, text):
+                self.page, self.text = page, text
+            def count(self):
+                return 1 if any(self.text.lower() in b.lower() for b in self.page.buttons) else 0
+        return _TextMatch(self, text)
+
+    def locator(self, sel):
+        class _Loc:
+            def count(self):
+                return 0
+        return _Loc()
+
 
 class M(CaptchaMixin):
     def log(self, *_a, **_k):
@@ -59,6 +73,27 @@ class EuTests(unittest.TestCase):
         self.assertTrue(M()._dismiss_cookie_choice(pg))
         self.assertEqual(pg.clicked, ["Decline optional cookies"])
         self.assertIn("/checkpoints/", pg.url)
+
+    def test_declines_swedish_optional_cookies(self):
+        # Verified live 2026-10-16 (Stockholm EU IP): the real Swedish consent
+        # decline button is "Neka valfria cookies" ("Avvisa valfria cookies"
+        # never appears on the live UI; kept only as an alias in the code).
+        pg = FakePage(CONSENT, ["Neka valfria cookies", "Tillåt alla cookies"])
+        self.assertTrue(M()._dismiss_cookie_choice(pg))
+        self.assertEqual(pg.clicked, ["Neka valfria cookies"])
+        self.assertIn("/checkpoints/", pg.url)
+
+    def test_accepts_eu_meta_ai_terms(self):
+        pg = FakePage("https://www.meta.ai/", ["Welcome to Meta AI", "Continue"])
+        self.assertTrue(M()._maybe_accept_meta_terms(pg))
+        self.assertIn("Continue", pg.clicked)
+
+    def test_accepts_swedish_welcome_gate(self):
+        # Live EU Swedish 2026-10-16: heading "Välkommen till Meta AI", the
+        # trigger rides the dialog text; button is "Fortsätt".
+        pg = FakePage("https://www.meta.ai/", ["Välkommen till Meta AI", "Fortsätt"])
+        self.assertTrue(M()._maybe_accept_meta_terms(pg))
+        self.assertIn("Fortsätt", pg.clicked)
 
     def test_other_pages_cost_nothing(self):
         pg = FakePage("https://auth.meta.com/", ["Decline optional cookies"])
@@ -141,9 +176,6 @@ class InstagramAllowAndCreateTests(unittest.TestCase):
         self.assertEqual(pg.clicked, [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class LoginChallengeTests(unittest.TestCase):
     """"Check your email" re-login after the chooser: password first, inbox code as the fallback."""
 
@@ -209,3 +241,7 @@ class LoginChallengeTests(unittest.TestCase):
         self.assertFalse(r._meta_login_challenge(self.Pg("confirm you're human")))
         self.assertTrue(CaptchaMixin._needs_meta_relogin(self.Pg("log in with your meta account continue as x")))
         self.assertFalse(CaptchaMixin._needs_meta_relogin(self.Pg("confirm you're human", "https://auth.meta.com/checkpoints/1/")))
+
+
+if __name__ == "__main__":
+    unittest.main()

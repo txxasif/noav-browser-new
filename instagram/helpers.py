@@ -138,6 +138,10 @@ class IgHelpersMixin:
             'button[type="submit"]',
             'button:has-text("Log in")',
             'button:has-text("Log In")',
+            # Swedish EU login button (verified 2026-10-16): "Logga in"
+            'div[role="button"]:has-text("Logga in")',
+            '[aria-label="Logga in"]',
+            'button:has-text("Logga in")',
         ):
             try:
                 btn = p.locator(sel).first

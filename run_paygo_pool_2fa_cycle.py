@@ -102,6 +102,7 @@ def _pin_creation_device(runner, acc):
         runner.device_model = model
     if ua:
         runner.device_ua = ua
+    runner.profile_dir_pin = str((acc or {}).get("profile_dir") or "").strip() or None
     return model
 
 

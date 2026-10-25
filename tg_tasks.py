@@ -213,9 +213,9 @@ TASKS = {
                 {"all": ["🍪"], "none": ["create inst", "twitter"]},  # 🍪 category (emoji-only button, no text — 2026-10-07)
                 {"all": ["create inst", "no mail"], "none": ["twitter"]},  # 🍪 Create Inst (No mail)
             ],
-            # Follow 5 (the bot asks "did you make 5 subscriptions?" before it
-            # accepts the report).
-            "follow": 5,
+            # Taskly never asks "did you make 5 subscriptions?" (checked live
+            # 2026-10-19), so no follows are owed.
+            "follow": 0,
         },
         # SAME bot button as COOKIES_NOMAIL, run as a POOL DRAIN (new "Taskly
         # Cookie" panel): reuse a pre-created IG account — rename via Web API,
@@ -230,9 +230,9 @@ TASKS = {
                 {"all": ["🍪"], "none": ["create inst", "twitter"]},
                 {"all": ["create inst", "no mail"], "none": ["twitter"]},
             ],
-            # Follow 5 (same as the PayGo cookie pool): the bot asks "did you
-            # make 5 subscriptions?" before accepting the report.
-            "follow": 5,
+            # Taskly never asks "did you make 5 subscriptions?" (checked live
+            # 2026-10-19), so no follows are owed.
+            "follow": 0,
         },
     },
     "paygo": {

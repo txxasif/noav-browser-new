@@ -497,6 +497,7 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
         : (rawMail === 'mailcf' || rawMail === 'cloudflare' || rawMail === 'cf') ? 'mailcf'
         : (rawMail === 'mailtd' || rawMail === 'mail.td' || rawMail === 'td') ? 'mailtd'
         : (rawMail === 'grabmail' || rawMail === 'grabmail.io' || rawMail === 'grab') ? 'grabmail'
+        : (rawMail === 'tmailor' || rawMail === 'tmailor.com') ? 'tmailor'
         : 'mailfish';
       const captcha = opts.captcha_mode || opts.captcha || 'extension';
       // Worker expects 'meta-only' for Meta-only, 'meta-ig' for Meta -> IG
