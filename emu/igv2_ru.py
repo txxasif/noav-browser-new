@@ -12,6 +12,8 @@ Reuses ArabicCreator's adb/uiautomator/OCR plumbing; only strings + flow differ.
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import time
 from typing import Callable, Dict, Optional
 
@@ -47,14 +49,47 @@ class RussianCreator(ArabicCreator):
         self.log(f"locale: {loc or '(unset)'}")
         return loc.startswith("ru")
 
-    def hard_reset(self) -> bool:
-        """Plain ``pm clear``: IG downloads the Russian pack on first launch (needs the route up).
+    PACK_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "igv2_packs", "ru")
+    PACK_STAGE = "/sdcard/_igpack"
 
-        Restoring a stashed pack (the Arabic trick) landed on a restart loop in testing; a clean
-        clear + download worked (learned live 2026-10-25)."""
+    def _app_dir(self):
+        self.sh("root")
+        uid = self.sh("shell", "stat", "-c", "%u:%g", f"/data/data/{IG_PKG}").strip() or "10077:10077"
+        return f"/data/data/{IG_PKG}", uid
+
+    def save_pack(self) -> bool:
+        """After IG came up in Russian, copy its language pack to the HOST once (data/igv2_packs/ru)."""
+        if os.path.isdir(self.PACK_DIR) and os.listdir(self.PACK_DIR):
+            return True
+        app, _ = self._app_dir()
+        has = self.sh("shell", f"ls {app}/modules 2>/dev/null | grep -c i18n_ru").strip()
+        if has in ("", "0"):
+            return False
+        self.sh("shell", f"rm -rf {self.PACK_STAGE}; mkdir -p {self.PACK_STAGE}; cp -a {app}/modules {self.PACK_STAGE}/; "
+                         f"[ -d {app}/app_strings ] && cp -a {app}/app_strings {self.PACK_STAGE}/; chmod -R 777 {self.PACK_STAGE}")
+        os.makedirs(self.PACK_DIR, exist_ok=True)
+        subprocess.run(["adb", "-s", self.serial, "pull", f"{self.PACK_STAGE}/.", self.PACK_DIR],
+                       capture_output=True, timeout=120)
+        ok = bool(os.listdir(self.PACK_DIR))
+        self.log(f"language pack cached on the host: {ok}")
+        return ok
+
+    def hard_reset(self) -> bool:
+        """``pm clear`` then, when the host has a cached Russian pack, push it back so IG does not
+        download ~19 MB (1-5 min, sometimes never) through the proxy on every try."""
         self.sh("shell", "am", "force-stop", IG_PKG)
         self.sh("shell", "pm", "clear", IG_PKG)
         time.sleep(1.5)
+        if os.path.isdir(self.PACK_DIR) and os.listdir(self.PACK_DIR):
+            app, uid = self._app_dir()
+            subprocess.run(["adb", "-s", self.serial, "shell", f"rm -rf {self.PACK_STAGE}; mkdir -p {self.PACK_STAGE}"],
+                           capture_output=True, timeout=30)
+            subprocess.run(["adb", "-s", self.serial, "push", f"{self.PACK_DIR}/.", self.PACK_STAGE],
+                           capture_output=True, timeout=120)
+            self.sh("shell", f"mkdir -p {app}/modules; cp -a {self.PACK_STAGE}/modules/. {app}/modules/ 2>/dev/null; "
+                             f"[ -d {self.PACK_STAGE}/app_strings ] && cp -a {self.PACK_STAGE}/app_strings {app}/ 2>/dev/null; "
+                             f"chown -R {uid} {app}/modules {app}/app_strings 2>/dev/null; restorecon -R {app} 2>/dev/null")
+            self.log("language pack restored from the host cache")
         return True
 
     def launch(self) -> None:
@@ -100,9 +135,31 @@ class RussianCreator(ArabicCreator):
                 if n in low:
                     return n
             if any(f in low for f in RATE_FRAGMENTS) and "Instagram" in low and len(low) < 400:
-                raise ArPreblock(low[:80])
+                self._dismiss_rate_limit(low)
+                continue
             time.sleep(poll)
         return ""
+
+    def _dismiss_rate_limit(self, low: str) -> None:
+        """The "Повторите попытку позже" modal is only a notice: tapping OK lets the signup go on and the
+        account IS created (seen live 2026-10-25) — but IG keeps it hidden until reviewed, so it is
+        flagged for parking. Quit only if it keeps coming back."""
+        self._rl_hits = getattr(self, "_rl_hits", 0) + 1
+        self.flagged = True
+        if self._rl_hits > 4:
+            raise ArPreblock(low[:80])
+        self.log(f"rate-limit modal #{self._rl_hits} — dismissing with OK (account will be parked)")
+        if not self.tap_label("OK", tries=1, wait=1.5):
+            self.tap_label("ОК", tries=1, wait=1.5)
+
+    def _must(self, ok: bool, step: str) -> None:
+        """A step that did not reach its next screen fails HERE with the real screen text."""
+        if ok:
+            return
+        low = self._txt()
+        self.log(f"{step}: next screen not reached — {low[:200]!r}")
+        self.snap(f"stuck_{step}")
+        raise ArError(f"{step}: next did not advance")
 
     def _next(self, markers, timeout: float = 25.0, label: str = "Далее") -> bool:
         end = time.time() + timeout
@@ -114,15 +171,33 @@ class RussianCreator(ArabicCreator):
 
     # ---------------- signup steps ----------------
     def open_email_signup(self) -> None:
-        end = time.time() + 110                           # cold start after pm clear is 40-80 s over a proxy
+        end = time.time() + 300                           # cold start + language-pack download over a proxy: 1-4 min
+        seen, since, restarts = "", time.time(), 0
         while time.time() < end:
             low = self._txt()
+            if low[:120] != seen:
+                seen, since = low[:120], time.time()
+            elif time.time() - since > 50 and restarts < 3 and M_EMAIL not in low:
+                restarts += 1                              # frozen on one screen (e.g. "Загрузка…"): restart IG
+                self.log(f"screen frozen for 50s ({low[:60]!r}) — restarting IG ({restarts}/3)")
+                self.sh("shell", "am", "force-stop", IG_PKG)
+                time.sleep(1.5)
+                self.sh("shell", "am", "start", "-n", f"{IG_PKG}/.activity.MainTabActivity")
+                seen, since = "", time.time()
+                continue
             if M_EMAIL in low:
+                try:
+                    self.save_pack()
+                except Exception as exc:  # noqa: BLE001
+                    self.log(f"pack cache skipped: {exc}")
                 return
             if IG_PKG not in self._focus():              # first launch only downloads the pack, then drops to the launcher
                 self.log("IG left the foreground (pack download done?) — relaunching")
                 self.sh("shell", "am", "start", "-n", f"{IG_PKG}/.activity.MainTabActivity")
                 time.sleep(4.0)
+                continue
+            if "Устанавливаем" in low or "Подождите немного" in low:   # pack is downloading — just wait
+                time.sleep(3.0)
                 continue
             if "не удается установить" in low:
                 self.log("language pack not ready — retrying")
@@ -145,16 +220,75 @@ class RussianCreator(ArabicCreator):
     def submit_email(self, email: str) -> None:
         self.fill_first_edit(email)
         if not self._next([M_CODE, "Введите код подтверждения"], 25):
+            low = self._txt()
+            self.log(f"email screen stuck for {email.partition('@')[2]}: {low[:200]!r}")
+            self.snap("email_stuck")
             raise ArError("email screen: next did not advance")
 
     def submit_code(self, code: str) -> None:
         self.fill_first_edit(code, clear=0)          # the screen advances by itself on 6 digits
-        if not self._wait_any([M_PASSWORD], 12):
-            self._next([M_PASSWORD], 20)
+        # next screen varies (password / birthday / name ...): drive_signup() handles whichever shows up
+
+    def drive_signup(self, password: str, display: str, username: str, year: int = 1995) -> None:
+        """State-driven: act on whatever signup screen is showing until the terms page is accepted
+        or the wall/captcha appears. IG changes the ORDER (the password screen was seen skipped)."""
+        end = time.time() + 300
+        seen, since, filled = "", time.time(), {}
+        while time.time() < end:
+            low = self._txt()
+            if M_CAPTCHA_FIELD in low or M_WALL in low or any(m in low for m in M_RESTORED):
+                return
+            if M_TERMS in low or "Примите Условия" in low:
+                if getattr(self, "_last_screen", "") and not getattr(self, "_pw_set", False):
+                    self.log("WARNING: the password screen never appeared — the account password is unknown")
+                self.accept_terms()
+                return
+            if any(f in low for f in RATE_FRAGMENTS) and len(low) < 400:
+                self._dismiss_rate_limit(low)
+                continue
+            screen = ("password" if M_PASSWORD in low else "birthday" if M_BIRTHDAY in low
+                      else "name" if (M_NAME in low or "Как вас зовут" in low)
+                      else "username" if (M_USERNAME in low or "Имя пользователя" in low) else "")
+            if screen and screen != getattr(self, "_last_screen", ""):
+                self.log(f"signup screen: {screen}")
+                self._last_screen = screen
+            # fill each screen ONCE (re-typing restarts IG's validation and Далее never enables);
+            # afterwards only re-tap Далее until the screen changes; refill if it stays 25 s
+            now = time.time()
+            fresh = screen and (screen not in filled or now - filled[screen] > 25)
+            if screen == "password":
+                if fresh:
+                    self.fill_first_edit(password, clear=20)
+                    self._pw_set = True
+                    filled[screen] = now
+                self.tap_label("Далее", tries=1, wait=1.5)
+            elif screen == "birthday":
+                if fresh:
+                    self.set_birthday(year)
+                    filled[screen] = now
+                self.tap_label("Далее", tries=1, wait=1.5)
+            elif screen == "name":
+                if fresh:
+                    self.fill_first_edit(display)
+                    filled[screen] = now
+                self.tap_label("Далее", tries=1, wait=1.5)
+            elif screen == "username":
+                if fresh:
+                    self.fill_first_edit(username, clear=30)
+                    filled[screen] = now
+                    time.sleep(2.5)                       # availability check must finish before Далее enables
+                self.tap_label("Далее", tries=1, wait=1.5)
+            else:
+                time.sleep(0.8)
+            if low[:100] != seen:
+                seen, since = low[:100], time.time()
+            elif time.time() - since > 45:           # wedged on the same screen
+                self._must(False, "signup")
+        self._must(False, "signup")
 
     def set_password(self, password: str) -> None:
         self.fill_first_edit(password, clear=20)
-        self._next([M_BIRTHDAY], 25)
+        self._must(self._next([M_BIRTHDAY], 25), "password")
 
     def _age(self) -> Optional[int]:
         import re
@@ -182,10 +316,20 @@ class RussianCreator(ArabicCreator):
             self.type_text(str(year))
             time.sleep(0.5)
             self.key("66")
-            time.sleep(1.5)
-            ok = self.find(self.nodes(), text="УСТАНОВИТЬ", clickable=None)
+            time.sleep(1.0)
+            if "mInputShown=true" in self.sh("shell", "dumpsys input_method | grep -m1 mInputShown"):
+                self.key("4")                            # hide the keyboard; the dialog stays, its buttons move
+                time.sleep(1.2)
+            ok = None
+            for _ in range(4):                           # dumps taken mid-animation give stale positions
+                ok = self.find(self.nodes(), text="УСТАНОВИТЬ", clickable=None)
+                if ok:
+                    break
+                time.sleep(0.8)
             if ok:
                 self.tap(int(ok["cx"]), int(ok["cy"]), 1.5)
+            else:
+                self.log("birthday: УСТАНОВИТЬ not found")
             self.log(f"birthday: typed {year} (round {attempt}, age now {self._age()})")
         if self._age() != want:
             raise ArError(f"birthday year did not land (age {self._age()}, wanted {want})")
@@ -193,16 +337,29 @@ class RussianCreator(ArabicCreator):
     def set_name(self, display: str) -> None:
         self._wait_any([M_NAME], 15)
         self.fill_first_edit(display)
-        self._next([M_USERNAME, "Имя пользователя"], 25)
+        self._must(self._next([M_USERNAME, "Имя пользователя"], 25), "name")
 
     def set_username(self, username: str) -> None:
         self.fill_first_edit(username, clear=30)
         time.sleep(1.2)                                   # availability check
-        self._next([M_TERMS, "Условия"], 25)
+        self._must(self._next([M_TERMS, "Условия"], 25), "username")
 
     def accept_terms(self) -> None:
-        if not self.tap_label("Принимаю", wait=3):
-            raise ArError("terms accept button not found")
+        """Tap 'Принимаю' until the terms page is really gone (a single tap was seen to be dropped)."""
+        for attempt in range(5):
+            if not self.tap_label("Принимаю", tries=2, wait=1.0):
+                raise ArError("terms accept button not found")
+            end = time.time() + 12
+            while time.time() < end:
+                low = self._txt()
+                if M_TERMS not in low and "Примите Условия" not in low:
+                    return
+                if any(f in low for f in RATE_FRAGMENTS) and len(low) < 400:
+                    self._dismiss_rate_limit(low)       # then the terms page may still be behind it
+                    break
+                time.sleep(0.8)
+            self.log(f"terms page still up after tap {attempt + 1} — tapping again")
+        raise ArError("terms page never accepted")
 
     def pass_wall(self) -> None:
         """Spinner (~10-30 s) -> 'Продолжить' on the human wall -> captcha screen (or an outcome)."""
@@ -215,7 +372,8 @@ class RussianCreator(ArabicCreator):
                 self.tap_label("Продолжить", tries=1, wait=1.5)
                 continue
             if any(f in low for f in RATE_FRAGMENTS) and len(low) < 400:
-                raise ArPreblock(low[:80])
+                self._dismiss_rate_limit(low)
+                continue
             time.sleep(0.8)
 
     # ---------------- captcha + outcome ----------------
@@ -263,6 +421,71 @@ class RussianCreator(ArabicCreator):
                     break                                   # image refreshed = rejected
                 time.sleep(0.4)
         return "dead"
+
+    # ---------------- phone wall via a virtual number (opt-in: IGV2_ZENEX_KEY) ----------------
+    _TWO_DIGIT = {"20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44", "45", "46", "47",
+                  "48", "49", "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63", "64", "65",
+                  "66", "81", "82", "84", "86", "90", "91", "92", "93", "94", "95", "98"}
+
+    def _dial_len(self, number: str) -> int:
+        return 1 if number[0] in "17" else 2 if number[:2] in self._TWO_DIGIT else 3
+
+    def _pick_country(self, dial: str) -> bool:
+        """Open the country sheet and scroll until the row whose code reads +<dial> is on screen."""
+        cur = next((n for n in self.nodes() if "+" in str(n["t"]) and int(n["cx"]) < 300
+                    and "EditText" not in str(n["c"])), None)
+        if not cur:
+            return False
+        self.tap(int(cur["cx"]), int(cur["cy"]), 2.0)
+        w, h = self._screen()
+        for _ in range(90):
+            hit = next((n for n in self.nodes() if str(n["t"]).strip() == "+" + dial), None)
+            if hit:
+                self.tap(int(hit["cx"]), int(hit["cy"]), 1.5)
+                return True
+            self.sh("shell", "input", "swipe", str(w // 2), str(int(h * 0.82)), str(w // 2), str(int(h * 0.37)), "250")
+            time.sleep(0.5)
+        return False
+
+    def pass_phone_wall(self, zenex) -> bool:
+        """Learned live 2026-10-25: country sheet (scroll to '+NNN'), number field, 'Отправить код';
+        IG may answer 'sent via WhatsApp' -> tap 'Отправить код в SMS'; then the 6-digit field + 'Далее'.
+        The number comes from the busiest Instagram/Facebook range of the Zenex live feed."""
+        rows = sorted(zenex.ranges("INSTAGRAM") + zenex.ranges("FACEBOOK"), key=lambda x: -int(x.get("hits") or 0))
+        if not rows:
+            self.log("zenex: no live ranges")
+            return False
+        num = zenex.get_number(rows[0]["range"])["full_number"]
+        dl = self._dial_len(num)
+        dial, nat = num[:dl], num[dl:]
+        self.log(f"zenex: number +{dial} {nat} from range {rows[0]['range']}")
+        if not self._pick_country(dial):
+            self.log(f"zenex: country +{dial} not in the list")
+            return False
+        ed = next((n for n in self.nodes() if "EditText" in str(n["c"])), None)
+        if not ed:
+            return False
+        self.tap(int(ed["cx"]), int(ed["cy"]), 0.8)
+        self.key("123")
+        self.key("67", n=14)
+        self.type_text(nat)
+        self.key("4") if "mInputShown=true" in self.sh("shell", "dumpsys input_method | grep -m1 mInputShown") else None
+        self.tap_label("Отправить код", tries=3, wait=4.0)
+        low = self._txt()
+        if "WhatsApp" in low and "Отправить код в SMS" in low:
+            self.tap_label("Отправить код в SMS", tries=2, wait=3.0)
+        code = zenex.wait_code(num, int(os.environ.get("IGV2_ZENEX_WAIT", "150")))
+        self.log(f"zenex: sms {'arrived' if code else 'did NOT arrive'}")
+        if not code:
+            return False
+        self.fill_first_edit(code, clear=0, min_y=300)
+        self.tap_label("Далее", tries=2, wait=4.0)
+        end = time.time() + 20
+        while time.time() < end:
+            if not any(m in self._txt() for m in M_PHONE):
+                return True
+            time.sleep(1.0)
+        return False
 
     # ---------------- onboarding + logout ----------------
     SKIPS = ("Пропустить", "Нет, пропустить", "Не сейчас", "Позже", "Не разрешать")
@@ -392,29 +615,46 @@ class RussianCreator(ArabicCreator):
         self.submit_email(email)
         if not code_fetcher:
             raise ArError("code_fetcher required")
+        t_code = time.time()
         code = code_fetcher()
+        self.log(f"email code {'arrived' if code else 'did NOT arrive'} in {time.time() - t_code:.0f}s ({email.partition('@')[2]})")
         if not code:
             return {"status": "no_email_code", "handle": "", "cookie": "", "detail": f"no OTP for {email}"}
         self.submit_code(code)
-        self.set_password(password)
-        self.set_birthday(year)
-        self._next([M_NAME], 20)
-        self.set_name(display)
-        self.set_username(username)
-        self.accept_terms()
+        self.drive_signup(password, display, username, year)
         self.pass_wall()
         outcome = self.solve_captcha()
         self.log(f"signup outcome: {outcome}")
+        if outcome == "phone" and os.environ.get("IGV2_HOLD_PHONE"):
+            self.log("HOLD: parked on the phone wall for manual learning — process exits, device left as is")
+            self.snap("phone_wall")
+            os._exit(0)
+        if outcome == "phone" and os.environ.get("IGV2_ZENEX_KEY"):
+            from emu.zenex import Zenex
+            if self.pass_phone_wall(Zenex(os.environ["IGV2_ZENEX_KEY"])):
+                outcome = "passed"                      # the account now has a verified number
         if outcome != "passed":
             return {"status": outcome, "handle": "", "cookie": "", "detail": f"post-captcha outcome: {outcome}"}
         ob = self.finish_onboarding()
         self.snap("onboarded")
         if ob != "ok":
             return {"status": ob, "handle": username, "cookie": "", "detail": f"onboarding: {ob}"}
+        if getattr(self, "flagged", False):                       # rate-limit modal at signup: hidden until reviewed
+            return {"status": "appeal", "handle": username, "cookie": "", "skip_verify": True,
+                    "detail": "created after the rate-limit modal — web hides it until IG's review"}
         if not self.logout():
             return {"status": "no_cookie", "handle": username, "cookie": "", "detail": "logout failed"}
-        got = via_login.login_and_export(self, username, password, login_code_fetcher=login_code_fetcher,
-                                         approve=self.approve_login)
-        if not got:
-            return {"status": "no_cookie", "handle": username, "cookie": "", "detail": "via login: no sessionid"}
-        return {"status": "banked", "handle": username, "cookie": got, "via": "via", "detail": "via cookie"}
+        # app logged out -> web login in the scripted browser (CDP): real tap on the blue pill, the
+        # emailed code, in-app approval and the "continue as" / "save login" pages are all handled there
+        from emu import ar_browser
+        from emu.adb import Device, EmuError
+        try:
+            got = ar_browser.login_and_export(Device(self.serial), username, password, log=self.log,
+                                              timeout_s=170, code_fetcher=login_code_fetcher)
+        except EmuError as exc:
+            hidden = "not found" in str(exc)
+            return {"status": "appeal" if hidden else "no_cookie", "handle": username, "cookie": "",
+                    "skip_verify": hidden, "detail": f"web login: {str(exc)[:120]}"}
+        jar = dict(p.strip().split("=", 1) for p in got["cookie"].split(";") if "=" in p)
+        cookie = "; ".join(f"{k}={jar[k]}" for k in ("datr", "ig_did", "sessionid", "ds_user_id", "rur") if jar.get(k))
+        return {"status": "banked", "handle": username, "cookie": cookie, "via": "browser", "detail": "browser cookie"}

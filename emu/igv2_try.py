@@ -143,7 +143,7 @@ def attempt(serial: str, route: str, make_account: Callable[[], Dict[str, str]],
         # "under verification" (appeal / no app token): the account EXISTS and the app is logged
         # in. Do the browser login + in-app approval NOW — same device, same proxy IP, before any
         # rotation — then read the cookies from the browser.
-        if res.get("status") in ("appeal", "no_cookie"):
+        if res.get("status") in ("appeal", "no_cookie") and not res.get("skip_verify"):
             res = verify_in_browser(serial, acct, res, log)
         return res
     finally:
@@ -154,7 +154,7 @@ def attempt(serial: str, route: str, make_account: Callable[[], Dict[str, str]],
                 from emu import proxy_pool
                 status = (locals().get("res") or {}).get("status")
                 outcome = ("banked" if status == "banked" else "phone" if status == "phone"
-                           else "preblock" if status == "preblock" else "dead" if status else "crashed")
+                           else "preblock" if status in ("preblock", "no_email_code") else "dead" if status else "crashed")
                 proxy_pool.record(proxy["id"], outcome, rs.bytes_used if rs is not None else 0)
             except Exception as exc:  # noqa: BLE001
                 log(f"proxy usage not recorded: {exc}")

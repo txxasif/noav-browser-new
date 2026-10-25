@@ -194,8 +194,10 @@ def _score(r: dict, now: float) -> float:
 def pick(exclude: Tuple[str, ...] = ()) -> Tuple[Optional[dict], int]:
     """(proxy, wait_s). ``wait_s`` > 0 means every usable proxy is cooling: sleep that long first."""
     now = time.time()
+    only = [x for x in os.environ.get("IGV2_PROXY_IDS", "").replace(";", ",").split(",") if x.strip()]
     with _locked():
-        rows = [r for r in _load() if r["id"] not in exclude and r["status"] in USABLE]
+        rows = [r for r in _load() if r["id"] not in exclude and r["status"] in USABLE
+                and (not only or r["id"] in only or r["host"] in only)]
     if not rows:
         return None, 0
     ready = [r for r in rows if r["cooldown_until"] <= now]

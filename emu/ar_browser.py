@@ -35,6 +35,8 @@ WAIT_APPROVAL = ("check your notifications", "waiting for approval", "approve",
 # in-app prompt labels (English + Arabic)
 APP_APPROVE = ("كنت أنا من حاول تسجيل الدخول", "this was me", "was me trying", "كنت أنا", "هذا أنا",
                "это был я", "это я")
+NOT_FOUND = ("аккаунт не найден", "не удается найти аккаунт", "user not found", "find an account with",
+             "لم يتم العثور على مستخدم", "لا يمكننا العثور على حساب")
 BAD_PASSWORD = ("password was incorrect", "sorry, your password", "كلمة السر غير صحيحة", "كلمة السر التي أدخلتها",
                 "неверный пароль", "введенный вами пароль")
 HUMAN = ("confirm you're human", "confirm you’re human", "تأكيد أنك إنسان")
@@ -125,11 +127,27 @@ def login_and_export(dev: Device, username: str, password: str,
         if not _first_fill(cdp, USER_SEL, username) or not _first_fill(cdp, PASS_SEL, password):
             raise EmuError(f"browser-verify: login form not found ({C.page_text(cdp)[:80]})")
         time.sleep(0.4)
-        if not tap_text(cdp, LOGIN_BTN) and not C.click_text(cdp, LOGIN_BTN):
+        # The styled login div ignores synthetic clicks and Enter on some pages (seen on the Russian
+        # one). A REAL tap on the blue pill found in a screenshot is language/layout independent.
+        from emu import via_login
+
+        _log, _serial = log, dev.serial
+
+        class _Shim:                                   # the bits tap_blue_button needs
+            serial = _serial
+            log = staticmethod(_log)
+
+            @staticmethod
+            def tap(x, y, wait=0.5):
+                dev.tap(int(x), int(y))
+                time.sleep(wait)
+        time.sleep(0.8)
+        if not via_login.tap_blue_button(_Shim) and not tap_text(cdp, LOGIN_BTN):
             cdp.eval("(document.querySelector('button[type=submit]')||{click(){}}).click()")
         log("browser-verify: credentials submitted")
 
         approved, coded, end, txt, seen = False, False, time.time() + timeout_s, "", ""
+        last_approve = 0.0
         while time.time() < end:
             time.sleep(2.5)
             txt = C.page_text(cdp)
@@ -144,6 +162,8 @@ def login_and_export(dev: Device, username: str, password: str,
                 log(f"browser-verify: sessionid in jar ({len(header)} chars)")
                 return {"cookie": header, "sessionid": jar["sessionid"],
                         "ds_user_id": jar.get("ds_user_id", "")}
+            if any(m in txt for m in NOT_FOUND):
+                raise EmuError("browser-verify: account not found (hidden until IG's review finishes)")
             if any(m in txt for m in BAD_PASSWORD):
                 raise EmuError("browser-verify: password rejected")
             if any(m in txt for m in HUMAN):
@@ -153,11 +173,20 @@ def login_and_export(dev: Device, username: str, password: str,
                 if code and _first_fill(cdp, CODE_FILL_SEL, code):
                     coded = True
                     log("browser-verify: emailed code entered")
-                    tap_text(cdp, ["تأكيد", "confirm", "continue", "متابعة", "التالي", "next"])
+                    time.sleep(0.8)
+                    if not via_login.tap_blue_button(_Shim):
+                        tap_text(cdp, ["تأكيد", "confirm", "continue", "متابعة", "التالي", "next"])
                     continue
-            if not approved and any(m in txt for m in WAIT_APPROVAL):
-                approved = _approve_in_app(dev, log)
+            if any(m in txt for m in WAIT_APPROVAL) and time.time() - last_approve > 20:
+                last_approve = time.time()                               # the prompt can lag: retry every 20 s
+                approved = _approve_in_app(dev, log) or approved
                 dev.shell(f"am start -n {WEBVIEW_ACT}", timeout=30)    # back to the browser
+                time.sleep(2)
+            if "использовать другой профиль" in txt or "use another profile" in txt:
+                via_login.tap_blue_button(_Shim)                          # "continue as <user>"
+                time.sleep(2)
+            if "сохранить данные" in txt or "save your login info" in txt:
+                tap_text(cdp, ["не сейчас", "not now"])
                 time.sleep(2)
         raise EmuError(f"browser-verify: no sessionid in {timeout_s}s (page: {txt[:100]})")
     finally:

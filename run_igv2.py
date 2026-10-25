@@ -72,7 +72,10 @@ def _rand_password(n: int = 11) -> str:
             return pw
 
 
-def _grabmail_code(email: str, timeout_s: int = 150):
+CODE_WAIT = int(os.environ.get("IGV2_CODE_WAIT", "50"))        # no mail by then = bad domain/route: next try
+
+
+def _grabmail_code(email: str, timeout_s: int = CODE_WAIT):
     """Poll the grabmail inbox for the Instagram 6-digit OTP."""
     import re as _re
     from core.grabmail_api import list_messages
@@ -119,6 +122,28 @@ def _grabmail_login_code(email: str, since_iso: str = "", timeout_s: int = 90):
             pass
         time.sleep(2.0)
     return ""
+
+
+_PRIYO_USED: dict = {}
+
+
+def _priyo_code(email: str, timeout_s: int = CODE_WAIT):
+    """Signup OTP from a priyo.email inbox (remembered so the later web-login code is a different one)."""
+    from core import priyo_api
+    c = priyo_api.wait_code(email, timeout_s)
+    if c:
+        _PRIYO_USED.setdefault(email, set()).add(c)
+    return c
+
+
+def _priyo_login_code(email: str, since_iso: str = "", timeout_s: int = 90):
+    from core import priyo_api
+    # the signup mail's subject is '<code> is your Instagram code'; the web-login mail is a different one
+    return priyo_api.wait_code(email, timeout_s, exclude=_PRIYO_USED.get(email, ()), skip_subject=r"is your Instagram code")
+
+
+def _login_code_fn(provider: str):
+    return _priyo_login_code if provider == "priyo" else _grabmail_login_code
 
 
 def _mailtm_code(email: str, timeout_s: int = 150):
@@ -241,21 +266,10 @@ def revisit_cycle(slot_id: int, serial: str, art_root: str) -> str:
     rs, done = None, False
     try:
         rs, _ = T.prep(serial, route, L, proxy=proxy, lang=lang)
-        if lang == "ru":
-            from emu.igv2_ru import RussianCreator
-            from emu import via_login
-            cr = RussianCreator(serial, log=L, art_dir=os.path.join(art_root, f"revisit_{int(time.time())}"))
-            ck = via_login.login_and_export(
-                cr, handle, rec.get("password") or "",
-                login_code_fetcher=lambda: _grabmail_login_code(email, _now_iso()), approve=cr.approve_login)
-            if not ck:
-                raise RuntimeError("via login: no sessionid (account still hidden?)")
-            got = {"cookie": ck}
-            done = True
-        else:
-            got = ar_browser.login_and_export(Device(serial), handle, rec.get("password") or "", log=L,
-                                              code_fetcher=lambda: _grabmail_code(email, 90))
-            done = True
+        got = ar_browser.login_and_export(
+            Device(serial), handle, rec.get("password") or "", log=L, timeout_s=170,
+            code_fetcher=lambda: _login_code_fn(rec.get("mail_provider") or "grabmail")(email, _now_iso()))
+        done = True
     except Exception as exc:  # noqa: BLE001
         L(f"revisit failed: {type(exc).__name__}: {exc}")
         return "dead"
@@ -264,6 +278,8 @@ def revisit_cycle(slot_id: int, serial: str, art_root: str) -> str:
             rs.down()
             if proxy and proxy.get("id"):
                 PP.record(proxy["id"], "banked" if done else "dead", rs.bytes_used)
+    jar = dict(p.strip().split("=", 1) for p in got["cookie"].split(";") if "=" in p)
+    got["cookie"] = "; ".join(f"{k}={jar[k]}" for k in ("datr", "ig_did", "sessionid", "ds_user_id", "rur") if jar.get(k))
     store.save_igv2_result(rec["id"], handle, got["cookie"])
     try:
         store.update_account(rec["id"], {"cookies": got["cookie"]})
@@ -286,9 +302,13 @@ def ar_cycle(slot_id: int, serial: str, art_root: str, lang: str = "ar") -> str:
     """
     import random
     from emu import igv2_try as T
-    if os.environ.get("IGV2_MAIL", "grabmail") == "mailtm":
+    provider = os.environ.get("IGV2_MAIL", "grabmail")
+    if provider == "mailtm":
         from core.mailtm_api import create_inbox
         code_for = lambda em: (lambda: _mailtm_code(em))  # noqa: E731
+    elif provider == "priyo":
+        from core.priyo_api import create_inbox
+        code_for = lambda em: (lambda: _priyo_code(em))  # noqa: E731
     else:
         from core.grabmail_api import create_inbox
         code_for = lambda em: (lambda: _grabmail_code(em))  # noqa: E731
@@ -319,7 +339,12 @@ def ar_cycle(slot_id: int, serial: str, art_root: str, lang: str = "ar") -> str:
                 "display": random.choice(_AR_NAMES),
                 "username": "amara_" + str(int(time.time()))[-5:] + random.choice("abcdefghjkmnpqrstuvwxyz")}
 
+    early_fail = 0                                   # consecutive tries that died BEFORE the captcha
     for n, route in enumerate(plan, 1):
+        if early_fail >= 2:                          # IG is throttling signups: back off, don't burn identities
+            pause = min(1800, 240 * 2 ** (early_fail - 2))
+            L(f"throttled ({early_fail} early failures in a row) — backing off {pause}s")
+            time.sleep(pause)
         proxy = None
         if route == "proxy":
             proxy, wait = PP.pick()
@@ -337,11 +362,16 @@ def ar_cycle(slot_id: int, serial: str, art_root: str, lang: str = "ar") -> str:
         try:
             res = T.attempt(serial, route, make_account,
                             code_for, L, art_root, proxy=proxy, lang=lang,
-                            login_fetcher_for=lambda em: (lambda: _grabmail_login_code(em, _now_iso())))
+                            login_fetcher_for=lambda em: (lambda: _login_code_fn(provider)(em, _now_iso())))
         except Exception as exc:  # noqa: BLE001
             L(f"try {n} crashed: {type(exc).__name__}: {exc}")
+            early_fail += 1
             continue
         status = res.get("status")
+        if status in ("preblock", "no_email_code", "no_login_screen"):
+            early_fail += 1
+        else:
+            early_fail = 0                           # reached the captcha or beyond: not throttled
         L(f"try {n} outcome={status}: {res.get('detail')}")
         display = res.get("display") or ""
         if status == "banked":

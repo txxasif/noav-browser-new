@@ -38,6 +38,37 @@ def _field_has_text(creator, w: int, h: int) -> bool:
         return True
 
 
+def tap_blue_button(creator, min_width: float = 0.55) -> bool:
+    """Tap the page's big blue primary button (Войти / Продолжить / Log in ...) found in a screenshot.
+
+    Layout-proof and language-proof: fractions shift when the keyboard opens and styled <div>
+    buttons ignore synthetic clicks, but a real tap at the blue pill's centre always works."""
+    import cv2
+    import numpy as np
+    import subprocess
+    png = subprocess.run(["adb", "-s", creator.serial, "exec-out", "screencap", "-p"],
+                         capture_output=True, timeout=30).stdout
+    img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        return False
+    h, w = img.shape[:2]
+    b, g, r = cv2.split(img)
+    mask = ((r < 60) & (g > 70) & (g < 150) & (b > 190)).astype("uint8") * 255   # IG blue ~ (0,100,224)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    best = None
+    for c in cnts:
+        x, y, cw, ch = cv2.boundingRect(c)
+        fill = float(mask[y:y + ch, x:x + cw].mean()) / 255.0          # solid pill, not an outlined button
+        if cw >= w * min_width and ch >= h * 0.025 and fill >= 0.55 and (best is None or cw * ch > best[2] * best[3]):
+            best = (x, y, cw, ch)
+    if not best:
+        return False
+    creator.log(f"blue button at {best[0] + best[2] // 2},{best[1] + best[3] // 2} (size {best[2]}x{best[3]}, screen {w}x{h})")
+    creator.tap(best[0] + best[2] // 2, best[1] + best[3] // 2, 0.5)
+    return True
+
+
 def _kb_open(creator) -> bool:
     return "mInputShown=true" in creator.sh("shell", "dumpsys input_method | grep -m1 mInputShown")
 
@@ -68,13 +99,16 @@ def login_and_export(creator, username: str, password: str, timeout_s: int = 180
     w, h = creator._screen()
     _open(creator, w, h, log)
     time.sleep(1.5)
-    creator.tap(w // 2, int(h * USER_Y), 0.8)
+    # The page scrolls when the keyboard opens, so fractions for the 2nd field/button are wrong
+    # (both values once landed in the username box). Tab + Enter do not depend on layout.
+    creator.tap(w // 2, int(h * USER_Y), 1.0)
     creator.type_text(username)
-    creator.tap(w // 2, int(h * PASS_Y), 0.8)
+    time.sleep(0.4)
+    creator.key("61")                                               # TAB -> password
+    time.sleep(0.4)
     creator.type_text(password)
-    creator.key("4")                                                # hide keyboard
-    time.sleep(0.8)
-    creator.tap(w // 2, int(h * BTN_Y), 1.0)
+    time.sleep(0.4)
+    creator.key("66")                                               # ENTER submits the form
     log("via: credentials submitted")
     t_submit = time.time()
     end, tried, last_try, last_approve = time.time() + timeout_s, [], 0.0, 0.0

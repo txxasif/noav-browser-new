@@ -569,6 +569,7 @@ class ArabicCreator:
         while time.time() < end:
             ns = self.nodes()
             low = self.screen_text(ns)
+            self._check_blocked(low)                      # the rate-limit modal can cover this screen too
             if M_CAPTCHA_FIELD in low or M_RESTORED in low or any(m in low for m in M_PHONE):
                 return
             n = self.find(ns, desc="متابعة") or self.find(ns, text="متابعة")
