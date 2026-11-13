@@ -27,9 +27,16 @@ function optionalRoute(rel) {
   return () => false;
 }
 const handleIgCheck = optionalRoute('./server/routes-igcheck');
-const handleFollowMaker = optionalRoute('./server/routes-followmaker');
 const handleTg = optionalRoute('./server/routes-tg');
 const handleIgV2 = optionalRoute('./server/routes-igv2');
+const handleIgV3 = optionalRoute('./server/routes-igv3');
+const handleIgV4 = optionalRoute('./server/routes-igv4');
+const handleCoin = optionalRoute('./server/routes-coin');
+const handleOtp = optionalRoute('./server/routes-otp');
+const handleOtpCheck = optionalRoute('./server/routes-otpcheck');
+const handleOtp2 = optionalRoute('./server/routes-otp2');
+const handleOtp4 = optionalRoute('./server/routes-otp4');
+const handleHorizon = optionalRoute('./server/routes-horizon');
 const handleEmu = optionalRoute('./server/emu/dash');
 
 const handleLicense = require('./server/routes-license');
@@ -49,7 +56,8 @@ const server = http.createServer((req, res) => {
   // start-block had set it would read whichever slot the PREVIOUS request left
   // active — so /api/meta-insta/status reported TG's worker as "running".
   ctx.setEngine(pathname.indexOf('/api/tg/') === 0 ? 'tg'
-    : (pathname.indexOf('/api/igv2/') === 0 ? 'igv2' : 'metainsta'));
+    : (pathname.indexOf('/api/igv2/') === 0 ? 'igv2'
+    : (pathname.indexOf('/api/igv3/') === 0 ? 'igv3' : 'metainsta')));
 
   if (req.method !== 'GET' || (pathname.startsWith('/api/') && !pathname.endsWith('/status') && !pathname.endsWith('/events') && !pathname.endsWith('/accounts'))) {
     console.log(`[HTTP] ${req.method} ${pathname}`);
@@ -76,11 +84,18 @@ const server = http.createServer((req, res) => {
   // `/api/meta-insta/export-full`. This module only claims exact paths.
   if (handleIgCheck(req, res, urlObj, pathname, ctx)) return;
   if (res.headersSent) return;
-  if (handleFollowMaker(req, res, urlObj, pathname, ctx)) return;
   if (res.headersSent) return;
   if (handleMeta(req, res, urlObj, pathname, ctx)) return;
   if (res.headersSent) return;
   if (handleIgV2(req, res, urlObj, pathname, ctx)) return;
+  if (handleIgV3(req, res, urlObj, pathname, ctx)) return;
+  if (handleIgV4(req, res, urlObj, pathname, ctx)) return;
+  if (handleCoin(req, res, urlObj, pathname, ctx)) return;
+  if (handleOtp(req, res, urlObj, pathname, ctx)) return;
+  if (handleOtpCheck(req, res, urlObj, pathname, ctx)) return;
+  if (handleOtp2(req, res, urlObj, pathname, ctx)) return;
+  if (handleOtp4(req, res, urlObj, pathname, ctx)) return;
+  if (handleHorizon(req, res, urlObj, pathname, ctx)) return;
   if (res.headersSent) return;
   // Emulator (Redroid) dashboard: /api/emu/* — quick docker/adb calls, no
   // engine slot (nothing long-running is spawned through ctx slots here).

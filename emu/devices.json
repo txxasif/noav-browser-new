@@ -1,0 +1,612 @@
+{
+  "_comment": [
+    "Single source of truth for emulated Android identity. Consumed by",
+    "emu/fingerprint.py (pipeline) and server/emu/spoof.js (dashboard) so a",
+    "container created from either side reports the SAME device.",
+    "Rules kept by construction:",
+    "  * fingerprint <brand>/<product>/<device>:13/... agrees with the props",
+    "  * first_api_level <= 33 and plausible for the model's launch year",
+    "  * panel width/height/dpi is the REAL panel of that model",
+    "  * fps is a refresh rate the model actually supports (>=60)",
+    "  * platform/chipname/soc belong to the SAME SoC as the model",
+    "  * no value here may contain a space (the kernel cmdline splits on it;",
+    "    the baked image can carry spaces, but keeping the rule avoids drift)",
+    "Bump devices_version when a prop matrix changes: image tags hash it."
+  ],
+  "devices_version": 5,
+  "socs": {
+    "Tensor G2": {
+      "kernel": "5.10.107-android13-8-00019-gcedb6a2e6b1d-ab9967125",
+      "build_host": "abfarm-release-50686",
+      "cores": [
+        {
+          "part": "0xd44",
+          "variant": "0x2",
+          "count": 2
+        },
+        {
+          "part": "0xd0b",
+          "variant": "0x1",
+          "count": 2
+        },
+        {
+          "part": "0xd05",
+          "variant": "0x1",
+          "count": 4
+        }
+      ]
+    },
+    "Tensor": {
+      "kernel": "5.10.107-android13-8-00019-g7be1d2c4a9f0-ab9967125",
+      "build_host": "abfarm-release-41356",
+      "cores": [
+        {
+          "part": "0xd44",
+          "variant": "0x2",
+          "count": 2
+        },
+        {
+          "part": "0xd0b",
+          "variant": "0x1",
+          "count": 2
+        },
+        {
+          "part": "0xd05",
+          "variant": "0x1",
+          "count": 4
+        }
+      ]
+    },
+    "SM8550": {
+      "kernel": "5.15.78-android13-8-00004-g7f3c1e2d9b6a-ab10224089",
+      "build_host": "abfarm-release-50686",
+      "cores": [
+        {
+          "part": "0xd4e",
+          "variant": "0x1",
+          "count": 1
+        },
+        {
+          "part": "0xd47",
+          "variant": "0x1",
+          "count": 3
+        },
+        {
+          "part": "0xd46",
+          "variant": "0x1",
+          "count": 4
+        }
+      ]
+    },
+    "SM7250": {
+      "kernel": "4.19.157-perf-g6a3d1f9c2b74-ab7739724",
+      "build_host": "abfarm-release-31976",
+      "cores": [
+        {
+          "part": "0xd0b",
+          "variant": "0x1",
+          "count": 2
+        },
+        {
+          "part": "0xd05",
+          "variant": "0x1",
+          "count": 6
+        }
+      ]
+    },
+    "SM6225": {
+      "kernel": "4.19.157-perf-g93a1c7e5d2f0-ab9014242",
+      "build_host": "abfarm-release-22441",
+      "cores": [
+        {
+          "part": "0xd03",
+          "variant": "0x4",
+          "count": 4
+        },
+        {
+          "part": "0xd03",
+          "variant": "0x4",
+          "count": 4
+        }
+      ]
+    },
+    "SM6375": {
+      "kernel": "4.19.157-perf-g1c9f7a3b5e82-ab9220011",
+      "build_host": "abfarm-release-28810",
+      "cores": [
+        {
+          "part": "0xd0b",
+          "variant": "0x1",
+          "count": 4
+        },
+        {
+          "part": "0xd05",
+          "variant": "0x1",
+          "count": 4
+        }
+      ]
+    },
+    "exynos1380": {
+      "kernel": "5.10.101-android12-9-00001-g0a1b2c3d4e5f-ab10224089",
+      "build_host": "abfarm-release-50686",
+      "cores": [
+        {
+          "part": "0xd0b",
+          "variant": "0x1",
+          "count": 4
+        },
+        {
+          "part": "0xd05",
+          "variant": "0x1",
+          "count": 4
+        }
+      ]
+    },
+    "exynos1280": {
+      "kernel": "5.10.101-android12-9-00003-g9f8e7d6c5b4a-ab10224089",
+      "build_host": "abfarm-release-50686",
+      "cores": [
+        {
+          "part": "0xd0b",
+          "variant": "0x1",
+          "count": 2
+        },
+        {
+          "part": "0xd05",
+          "variant": "0x1",
+          "count": 6
+        }
+      ]
+    },
+    "SM6150-AC": {
+      "kernel": "4.14.190-perf-g2f4a1c8b9d3e-ab8256011",
+      "build_host": "c3-miui-ota-bd123",
+      "cores": [
+        {
+          "part": "0xd0b",
+          "variant": "0x1",
+          "count": 2
+        },
+        {
+          "part": "0xd05",
+          "variant": "0x1",
+          "count": 6
+        }
+      ]
+    }
+  },
+  "devices": [
+    {
+      "id": "pixel7",
+      "brand": "google",
+      "manufacturer": "Google",
+      "model": "Pixel 7",
+      "device": "panther",
+      "product": "panther",
+      "board": "panther",
+      "hardware": "panther",
+      "soc": "Tensor G2",
+      "soc_manufacturer": "Google",
+      "soc_model": "Tensor G2",
+      "platform": "gs201",
+      "chipname": "gs201",
+      "bootloader": "panther-1.0-10087126",
+      "baseband": "g5300q-230712-230802-B-10360107",
+      "build_id": "TQ3A.230805.001",
+      "incremental": "10087126",
+      "date": "Tue Aug  8 21:12:33 UTC 2023",
+      "patch": "2023-08-05",
+      "first_api_level": "33",
+      "vendor_patch": "2023-08-05",
+      "width": 1080,
+      "height": 2400,
+      "dpi": 420,
+      "fps": 90,
+      "gpu": "Mali-G710",
+      "mac_oui": [
+        "3c:28:6d",
+        "f4:f5:e8",
+        "94:eb:2c"
+      ]
+    },
+    {
+      "id": "pixel6a",
+      "brand": "google",
+      "manufacturer": "Google",
+      "model": "Pixel 6a",
+      "device": "bluejay",
+      "product": "bluejay",
+      "board": "bluejay",
+      "hardware": "bluejay",
+      "soc": "Tensor",
+      "soc_manufacturer": "Google",
+      "soc_model": "Tensor",
+      "platform": "gs101",
+      "chipname": "gs101",
+      "bootloader": "bluejay-1.0-10087126",
+      "baseband": "g5123b-112081-230706-B-10224089",
+      "build_id": "TQ3A.230805.001",
+      "incremental": "10087126",
+      "date": "Tue Aug  8 21:12:33 UTC 2023",
+      "patch": "2023-08-05",
+      "first_api_level": "32",
+      "vendor_patch": "2023-08-05",
+      "width": 1080,
+      "height": 2400,
+      "dpi": 420,
+      "fps": 60,
+      "gpu": "Mali-G78 MP20",
+      "mac_oui": [
+        "3c:28:6d",
+        "f4:f5:e8",
+        "94:eb:2c"
+      ]
+    },
+    {
+      "id": "pixel6",
+      "brand": "google",
+      "manufacturer": "Google",
+      "model": "Pixel 6",
+      "device": "oriole",
+      "product": "oriole",
+      "board": "oriole",
+      "hardware": "oriole",
+      "soc": "Tensor",
+      "soc_manufacturer": "Google",
+      "soc_model": "Tensor",
+      "platform": "gs101",
+      "chipname": "gs101",
+      "bootloader": "oriole-1.0-10087126",
+      "baseband": "g5123b-112081-230706-B-10224089",
+      "build_id": "TQ3A.230805.001",
+      "incremental": "10087126",
+      "date": "Tue Aug  8 21:12:33 UTC 2023",
+      "patch": "2023-08-05",
+      "first_api_level": "31",
+      "vendor_patch": "2023-08-05",
+      "width": 1080,
+      "height": 2400,
+      "dpi": 411,
+      "fps": 90,
+      "gpu": "Mali-G78 MP20",
+      "mac_oui": [
+        "3c:28:6d",
+        "f4:f5:e8",
+        "94:eb:2c"
+      ]
+    },
+    {
+      "id": "pixel5",
+      "brand": "google",
+      "manufacturer": "Google",
+      "model": "Pixel 5",
+      "device": "redfin",
+      "product": "redfin",
+      "board": "redfin",
+      "hardware": "redfin",
+      "soc": "SM7250",
+      "soc_manufacturer": "Qualcomm",
+      "soc_model": "SM7250",
+      "platform": "lito",
+      "chipname": "lito",
+      "bootloader": "redfin-1.0-9861450",
+      "baseband": "g7250-00111-220901-B-8854431",
+      "build_id": "TQ3A.230805.001",
+      "incremental": "9861450",
+      "date": "Tue Aug  8 21:12:33 UTC 2023",
+      "patch": "2023-08-05",
+      "first_api_level": "30",
+      "vendor_patch": "2023-08-05",
+      "width": 1080,
+      "height": 2340,
+      "dpi": 440,
+      "fps": 90,
+      "gpu": "Adreno 620",
+      "mac_oui": [
+        "3c:28:6d",
+        "f4:f5:e8",
+        "94:eb:2c"
+      ]
+    },
+    {
+      "id": "galaxy-s23-ultra",
+      "brand": "samsung",
+      "manufacturer": "samsung",
+      "model": "SM-S918B",
+      "device": "dm3q",
+      "product": "dm3qxxx",
+      "board": "kalama",
+      "hardware": "qcom",
+      "soc": "SM8550",
+      "soc_manufacturer": "Qualcomm",
+      "soc_model": "SM8550-AC",
+      "platform": "kalama",
+      "chipname": "kalama",
+      "bootloader": "S918BXXS3AWF1",
+      "baseband": "S918BXXS3AWF1",
+      "build_id": "TP1A.220624.014",
+      "incremental": "S918BXXS3AWF1",
+      "date": "Mon Jun 26 04:11:07 KST 2023",
+      "patch": "2023-06-01",
+      "first_api_level": "33",
+      "vendor_patch": "2023-06-01",
+      "width": 1440,
+      "height": 3088,
+      "dpi": 500,
+      "fps": 120,
+      "gpu": "Adreno 740",
+      "mac_oui": [
+        "3c:5a:b4",
+        "a0:82:1f",
+        "d8:9e:f3"
+      ]
+    },
+    {
+      "id": "galaxy-s23",
+      "brand": "samsung",
+      "manufacturer": "samsung",
+      "model": "SM-S911B",
+      "device": "dm1q",
+      "product": "dm1qxxx",
+      "board": "kalama",
+      "hardware": "qcom",
+      "soc": "SM8550",
+      "soc_manufacturer": "Qualcomm",
+      "soc_model": "SM8550",
+      "platform": "kalama",
+      "chipname": "kalama",
+      "bootloader": "S911BXXS3AWF7",
+      "baseband": "S911BXXS3AWF7",
+      "build_id": "TP1A.220624.014",
+      "incremental": "S911BXXS3AWF7",
+      "date": "Mon Jul  3 10:44:12 KST 2023",
+      "patch": "2023-07-01",
+      "first_api_level": "33",
+      "vendor_patch": "2023-07-01",
+      "width": 1080,
+      "height": 2340,
+      "dpi": 425,
+      "fps": 120,
+      "gpu": "Adreno 740",
+      "mac_oui": [
+        "3c:5a:b4",
+        "a0:82:1f",
+        "d8:9e:f3"
+      ]
+    },
+    {
+      "id": "galaxy-a54",
+      "brand": "samsung",
+      "manufacturer": "samsung",
+      "model": "SM-A546E",
+      "device": "a54x",
+      "product": "a54xnsdx",
+      "board": "s5e8835",
+      "hardware": "exynos",
+      "soc": "exynos1380",
+      "soc_manufacturer": "samsung",
+      "soc_model": "exynos1380",
+      "platform": "s5e8835",
+      "chipname": "s5e8835",
+      "bootloader": "A546EXXS4AWF1",
+      "baseband": "A546EXXS4AWF1",
+      "build_id": "TP1A.220624.014",
+      "incremental": "A546EXXS4AWF1",
+      "date": "Mon Jun 26 05:02:41 KST 2023",
+      "patch": "2023-06-01",
+      "first_api_level": "33",
+      "vendor_patch": "2023-06-01",
+      "width": 1080,
+      "height": 2340,
+      "dpi": 405,
+      "fps": 120,
+      "gpu": "Mali-G68 MP5",
+      "mac_oui": [
+        "3c:5a:b4",
+        "a0:82:1f",
+        "d8:9e:f3"
+      ]
+    },
+    {
+      "id": "galaxy-a53",
+      "brand": "samsung",
+      "manufacturer": "samsung",
+      "model": "SM-A536E",
+      "device": "a53x",
+      "product": "a53xnsdx",
+      "board": "s5e8825",
+      "hardware": "exynos",
+      "soc": "exynos1280",
+      "soc_manufacturer": "samsung",
+      "soc_model": "exynos1280",
+      "platform": "s5e8825",
+      "chipname": "s5e8825",
+      "bootloader": "A536EXXS6CWF1",
+      "baseband": "A536EXXS6CWF1",
+      "build_id": "TP1A.220624.014",
+      "incremental": "A536EXXS6CWF1",
+      "date": "Mon Jun 12 06:33:19 KST 2023",
+      "patch": "2023-06-01",
+      "first_api_level": "31",
+      "vendor_patch": "2023-06-01",
+      "width": 1080,
+      "height": 2400,
+      "dpi": 405,
+      "fps": 120,
+      "gpu": "Mali-G68",
+      "mac_oui": [
+        "3c:5a:b4",
+        "a0:82:1f",
+        "d8:9e:f3"
+      ]
+    },
+    {
+      "id": "xiaomi-13",
+      "brand": "Xiaomi",
+      "manufacturer": "Xiaomi",
+      "model": "2211133G",
+      "device": "fuxi",
+      "product": "fuxi_global",
+      "board": "fuxi",
+      "hardware": "qcom",
+      "soc": "SM8550",
+      "soc_manufacturer": "Qualcomm",
+      "soc_model": "SM8550",
+      "platform": "kalama",
+      "chipname": "kalama",
+      "bootloader": "unknown",
+      "baseband": "MPSS.TH.2.0.1.c3-00037",
+      "build_id": "TKQ1.221114.001",
+      "incremental": "V14.0.5.0.TMCMIXM",
+      "date": "Thu Jul 20 18:41:52 CST 2023",
+      "patch": "2023-07-01",
+      "first_api_level": "33",
+      "vendor_patch": "2023-07-01",
+      "width": 1080,
+      "height": 2400,
+      "dpi": 440,
+      "fps": 120,
+      "gpu": "Adreno 740",
+      "mac_oui": [
+        "64:cc:2e",
+        "f8:a4:5f",
+        "50:8f:4c",
+        "3c:bd:3e"
+      ]
+    },
+    {
+      "id": "redmi-note11",
+      "brand": "Redmi",
+      "manufacturer": "Xiaomi",
+      "model": "2201117TY",
+      "device": "spes",
+      "product": "spes_global",
+      "board": "spes",
+      "hardware": "qcom",
+      "soc": "SM6225",
+      "soc_manufacturer": "Qualcomm",
+      "soc_model": "SM6225",
+      "platform": "bengal",
+      "chipname": "bengal",
+      "bootloader": "unknown",
+      "baseband": "MPSS.HI.2.0.c5-00349",
+      "build_id": "TKQ1.221114.001",
+      "incremental": "V14.0.2.0.TGCMIXM",
+      "date": "Tue Jun 13 21:07:44 CST 2023",
+      "patch": "2023-06-01",
+      "first_api_level": "30",
+      "vendor_patch": "2023-06-01",
+      "width": 1080,
+      "height": 2400,
+      "dpi": 400,
+      "fps": 90,
+      "gpu": "Adreno 610",
+      "mac_oui": [
+        "64:cc:2e",
+        "f8:a4:5f",
+        "50:8f:4c",
+        "3c:bd:3e"
+      ]
+    },
+    {
+      "id": "moto-g-stylus-2022",
+      "brand": "motorola",
+      "manufacturer": "motorola",
+      "model": "moto g stylus 5G (2022)",
+      "device": "dubai",
+      "product": "dubai",
+      "board": "dubai",
+      "hardware": "qcom",
+      "soc": "SM6375",
+      "soc_manufacturer": "Qualcomm",
+      "soc_model": "SM6375",
+      "platform": "holi",
+      "chipname": "holi",
+      "bootloader": "unknown",
+      "baseband": "M6375_HOLI_20.47.03.65R",
+      "build_id": "T1SJS33.25-52-9",
+      "incremental": "55",
+      "date": "Wed Jul  5 12:26:51 CDT 2023",
+      "patch": "2023-07-01",
+      "first_api_level": "31",
+      "vendor_patch": "2023-07-01",
+      "width": 1080,
+      "height": 2460,
+      "dpi": 400,
+      "fps": 120,
+      "gpu": "Adreno 619",
+      "mac_oui": [
+        "f8:cf:c5",
+        "e4:90:7e",
+        "c0:ee:fb"
+      ]
+    },
+    {
+      "id": "oneplus-nord-ce3",
+      "brand": "OnePlus",
+      "manufacturer": "OnePlus",
+      "model": "CPH2465",
+      "device": "larry",
+      "product": "larry",
+      "board": "larry",
+      "hardware": "qcom",
+      "soc": "SM6375",
+      "soc_manufacturer": "Qualcomm",
+      "soc_model": "SM6375",
+      "platform": "holi",
+      "chipname": "holi",
+      "bootloader": "unknown",
+      "baseband": "M6375_HOLI_20.47.03.38R",
+      "build_id": "TP1A.220905.001",
+      "incremental": "4bf4ea5d0a",
+      "date": "Fri Aug 18 03:22:15 CST 2023",
+      "patch": "2023-08-01",
+      "first_api_level": "33",
+      "vendor_patch": "2023-08-01",
+      "width": 1080,
+      "height": 2400,
+      "dpi": 409,
+      "fps": 120,
+      "gpu": "Adreno 619",
+      "mac_oui": [
+        "94:65:2d",
+        "c0:ee:fb",
+        "64:a2:f9"
+      ]
+    },
+    {
+      "id": "redmi-note10",
+      "brand": "Redmi",
+      "manufacturer": "Xiaomi",
+      "model": "M2101K7AG",
+      "device": "mojito",
+      "product": "mojito_global",
+      "board": "mojito",
+      "hardware": "qcom",
+      "soc": "SM6150-AC",
+      "soc_manufacturer": "Qualcomm",
+      "soc_model": "SM6150-AC",
+      "platform": "atoll",
+      "chipname": "atoll",
+      "bootloader": "unknown",
+      "baseband": "ATL.IN.1.0.c3-00042",
+      "build_id": "TP1A.220624.014",
+      "incremental": "V14.0.2.0.TKGMIXM",
+      "date": "Wed Oct 11 08:21:44 UTC 2023",
+      "patch": "2023-10-01",
+      "first_api_level": "30",
+      "vendor_patch": "2023-10-01",
+      "width": 1080,
+      "height": 2400,
+      "dpi": 409,
+      "fps": 90,
+      "gpu": "Adreno 612",
+      "mac_oui": [
+        "64:cc:2e",
+        "f8:a4:5f",
+        "50:8f:4c",
+        "3c:bd:3e"
+      ]
+    }
+  ]
+}

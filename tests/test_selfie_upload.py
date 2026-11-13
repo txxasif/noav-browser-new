@@ -51,8 +51,9 @@ class FakeFrame:
 class FakePage:
     """No upload buttons, no file chooser, no CDP: only the inputs can take the file."""
 
-    def __init__(self, frames):
+    def __init__(self, frames, body=""):
         self.frames = frames
+        self.body = body
         self.url = "https://auth.meta.com/checkpoints/1/"
         self.context = types.SimpleNamespace(new_cdp_session=self._no_cdp)
 
@@ -61,6 +62,9 @@ class FakePage:
 
     def locator(self, _sel):
         return FakeLocator([])
+
+    def evaluate(self, _js):
+        return self.body
 
     def wait_for_timeout(self, _ms):
         pass
@@ -105,6 +109,25 @@ class SelfieUploadTests(unittest.TestCase):
         m = self._mixin()
         self.assertFalse(m._upload_selfie(FakePage([FakeFrame([FakeInput(fail=True)])])))
         self.assertFalse(m._upload_selfie(FakePage([FakeFrame([])])))
+
+    def test_already_attached_photo_is_not_reuploaded(self):
+        """Meta shows "Selected photo <name>" but unmounts the input: the screen
+        is waiting for Continue, so a re-upload must not hunt for an input."""
+        inp = FakeInput()
+        page = FakePage([FakeFrame([inp])],
+                        body="Upload a verification selfie\nSelected photo photo1 (4).jpg")
+        m = self._mixin()
+        self.assertTrue(m._upload_selfie(page))
+        self.assertEqual(inp.set_with, [])
+
+    def test_rejected_photo_is_replaced(self):
+        """A rejection notice means the image must go again (not be treated as attached)."""
+        inp = FakeInput()
+        page = FakePage([FakeFrame([inp])],
+                        body="Selected photo photo1 (4).jpg\nWe couldn't process this photo. Try again")
+        m = self._mixin()
+        self.assertTrue(m._upload_selfie(page))
+        self.assertEqual(len(inp.set_with), 1)
 
     def test_missing_selfie_file_fails_fast(self):
         m = M()

@@ -85,3 +85,8 @@ worker/license/.signing_key.pem
 androguard.log
 nord_rotate_stats.jsonl
 ref/
+
+# Emulator run evidence (uiautomator XML + screenshots) and scratch captures
+artifacts/
+scratch/*.png
+scratch/*.jpg

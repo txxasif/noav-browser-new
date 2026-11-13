@@ -27,18 +27,20 @@ LOGIN_URL = "https://www.instagram.com/accounts/login/"
 
 USER_SEL = ('input[name="username"]', 'input[name="email"]', 'input[autocomplete="username"]')
 PASS_SEL = ('input[name="password"]', 'input[name="pass"]', 'input[type="password"]')
-LOGIN_BTN = ["log in", "login", "تسجيل الدخول", "دخول", "войти"]
+LOGIN_BTN = ["log in", "login", "تسجيل الدخول", "دخول", "войти", "iniciar sesión", "entrar"]
 # page text that means "approve it on the other device"
 WAIT_APPROVAL = ("check your notifications", "waiting for approval", "approve",
                  "تحقق من الإشعارات", "في انتظار الموافقة", "الموافقة على",
-                 "проверьте уведомления", "ожидание подтверждения", "подтвердите")
+                 "проверьте уведомления", "ожидание подтверждения", "подтвердите",
+                 "revisa tus notificaciones", "esperando aprobación", "esperando la aprobación", "aprueba")
 # in-app prompt labels (English + Arabic)
 APP_APPROVE = ("كنت أنا من حاول تسجيل الدخول", "this was me", "was me trying", "كنت أنا", "هذا أنا",
-               "это был я", "это я")
+               "это был я", "это я", "fui yo", "era yo", "sí, fui yo")
 NOT_FOUND = ("аккаунт не найден", "не удается найти аккаунт", "user not found", "find an account with",
+             "no se encontró la cuenta", "no encontramos una cuenta", "no podemos encontrar una cuenta",
              "لم يتم العثور على مستخدم", "لا يمكننا العثور على حساب")
 BAD_PASSWORD = ("password was incorrect", "sorry, your password", "كلمة السر غير صحيحة", "كلمة السر التي أدخلتها",
-                "неверный пароль", "введенный вами пароль")
+                "неверный пароль", "введенный вами пароль", "contraseña es incorrecta", "contraseña que ingresaste")
 HUMAN = ("confirm you're human", "confirm you’re human", "تأكيد أنك إنسان")
 
 
@@ -182,11 +184,11 @@ def login_and_export(dev: Device, username: str, password: str,
                 approved = _approve_in_app(dev, log) or approved
                 dev.shell(f"am start -n {WEBVIEW_ACT}", timeout=30)    # back to the browser
                 time.sleep(2)
-            if "использовать другой профиль" in txt or "use another profile" in txt:
+            if "использовать другой профиль" in txt or "use another profile" in txt or "usar otro perfil" in txt:
                 via_login.tap_blue_button(_Shim)                          # "continue as <user>"
                 time.sleep(2)
-            if "сохранить данные" in txt or "save your login info" in txt:
-                tap_text(cdp, ["не сейчас", "not now"])
+            if "сохранить данные" in txt or "save your login info" in txt or "guardar tu información" in txt:
+                tap_text(cdp, ["не сейчас", "not now", "ahora no"])
                 time.sleep(2)
         raise EmuError(f"browser-verify: no sessionid in {timeout_s}s (page: {txt[:100]})")
     finally:

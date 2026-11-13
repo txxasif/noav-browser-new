@@ -99,11 +99,28 @@
           '<div class="creator-field"><label>Login mode <span class="creator-option-hint">switch anytime</span></label>' +
             '<select id="igv2-mode" class="form-control" title="ar = Arabic app signup (email only) then cookie from the app session; ru = Russian app signup, logout, web login in the emulator browser (Via) for the cookie; app/both/web = legacy Meta-list flows">' +
               '<option value="ar">Arabic signup → cookie (recommended)</option>' +
-              '<option value="ru">Russian signup → Via login → cookie (new)</option>' +
+              '<option value="ru">Russian signup → Via login → cookie</option>' +
+              '<option value="es">Spanish signup → web login → cookie (new)</option>' +
+              '<option value="mix">Mix: Arabic / Russian / Spanish (random per try)</option>' +
               '<option value="both">Legacy: app → browser cookies (both)</option>' +
               '<option value="web">Legacy: browser only (join + cookies)</option>' +
               '<option value="app">Legacy: app → browser cookies (same as both)</option>' +
             '</select></div>' +
+          '<div class="creator-field"><label>Proxy <span class="creator-option-hint">route</span></label>' +
+            '<select id="igv2-proxy" class="form-control" title="Proxy is only attached when connected from the Emulator UI">' +
+              '<option value="off" selected>Off — direct connection (unless connected in Emulator UI)</option>' +
+              '<option value="on">On — use the proxy pool</option>' +
+            '</select></div>' +
+          '<div class="creator-field"><label>Email provider <span class="creator-option-hint">signup inbox</span></label>' +
+            '<select id="igv2-mail" class="form-control" title="Which temp-mail service receives the Instagram codes. grabmail has a 1000 requests/day/IP quota; priyo.email has none we hit; emailondesk.com has no inbox API yet.">' +
+              '<option value="priyo">priyo.email (recommended)</option>' +
+              '<option value="grabmail">grabmail.io</option>' +
+              '<option value="mailtm">mail.tm</option>' +
+              '<option value="emailondesk" disabled>emailondesk.com (no inbox API yet)</option>' +
+            '</select></div>' +
+          '<div class="creator-field"><label>Zenex API key <span class="creator-option-hint" id="igv2-zx-hint">for the phone wall</span></label>' +
+            '<div style="display:flex;gap:6px;"><input id="igv2-zx-key" class="form-control" type="password" autocomplete="off" placeholder="ZNX_… (stored on this PC only)">' +
+            '<button id="igv2-zx-save" class="btn btn-secondary" type="button">Save</button></div></div>' +
           '<div class="creator-field creator-field--switch"><label>Headless mint</label>' +
             '<label class="switch" title="Cookie-mint browser runs headless (recommended)."><input type="checkbox" id="igv2-headless" checked><span class="slider"></span></label></div>' +
         '</div>' +
@@ -111,24 +128,6 @@
           '<i class="fa-solid fa-circle-info" style="color:#4ade80;"></i> ' +
           'Needs: <strong>adb</strong> on PATH + at least one booted Redroid (serial above, adb online, Instagram installed). ' +
           'Challenged accounts are set aside (not purged) with bounded retries.</div>' +
-      '</div>' +
-
-      '<div class="card-panel" style="margin-top:1rem;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem;gap:.5rem;flex-wrap:wrap;">' +
-          '<h3 class="panel-header" style="margin:0;"><i class="fa-solid fa-network-wired" style="color:#60a5fa;"></i> Proxies <span class="muted" style="font-weight:400;">(smart distribution — best / idlest / not rate-limited first)</span></h3>' +
-          '<div style="display:flex;gap:.5rem;align-items:center;">' +
-            '<span class="muted" id="igv2-px-sum" style="font-size:.8rem;"></span>' +
-            '<button id="igv2-px-probe" type="button" class="btn btn-secondary btn-sm"><i class="fa-solid fa-rotate"></i> Test all</button>' +
-          '</div>' +
-        '</div>' +
-        '<textarea id="igv2-px-text" class="form-control" rows="3" spellcheck="false" ' +
-          'placeholder="Paste proxies, one per line:  host:port:user:pass   (e.g. proxy.h143.xyz:8080:USER-country-US:PASS)" ' +
-          'style="font-family:var(--font-mono);font-size:.78rem;"></textarea>' +
-        '<div style="display:flex;gap:.5rem;align-items:center;margin:.5rem 0;">' +
-          '<button id="igv2-px-add" type="button" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> Add proxies</button>' +
-          '<span class="muted" id="igv2-px-msg" style="font-size:.8rem;"></span>' +
-        '</div>' +
-        '<div id="igv2-px-list" style="overflow:auto;font-size:.8rem;"><span class="muted">Loading…</span></div>' +
       '</div>' +
 
       '<div class="card-panel" style="margin-top:1rem;">' +
@@ -187,7 +186,7 @@
                ', creators=' + (($('igv2-conc') || {}).value || 1) + ', serials=' + serials + ', mint=' + (headless ? 'headless' : 'visible') + ')');
         var mode = ($('igv2-mode') || {}).value || 'ar';
         append('> login mode: ' + mode);
-        post('/api/igv2/start', { concurrency: parseInt(($('igv2-conc') || {}).value || 1, 10) || 1, target: target, serials: serials, headless: headless, delay: delay, mode: mode });
+        post('/api/igv2/start', { concurrency: parseInt(($('igv2-conc') || {}).value || 1, 10) || 1, target: target, serials: serials, headless: headless, delay: delay, mode: mode, mail: ($('igv2-mail') || {}).value || 'priyo', proxy: ($('igv2-proxy') || {}).value !== 'off' });
       })
       .catch(function (e) { if (btn) btn.disabled = false; toast('Could not verify the Meta list: ' + e, 'error', 12000); });
   }
@@ -209,6 +208,12 @@
     var startBtn = $('igv2-start'), stopBtn = $('igv2-stop');
     if (startBtn) startBtn.style.display = running ? 'none' : 'inline-flex';
     if (stopBtn) stopBtn.style.display = isMine ? 'inline-flex' : 'none';
+    if ($('igv2-proxy') && !state.running && s.proxy !== undefined) {
+      try { $('igv2-proxy').value = s.proxy === false ? 'off' : 'on'; } catch (e) {}
+    }
+    if (s.mail && $('igv2-mail') && !state.running) {
+      try { $('igv2-mail').value = s.mail; } catch (e) {}
+    }
     if (s.mode && $('igv2-mode') && !state.running) {
       try { $('igv2-mode').value = s.mode; } catch (e) {}
     }
@@ -236,18 +241,25 @@
     fetch('/api/emu/instances', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (list) {
-        var live = (list || []).filter(function (i) { return i.running && i.adb && i.serial; })
+        // Coin Miner instances are not IG devices: the server already drops them
+        // (server/emu/fleet.js), and a serial they own must not survive in the
+        // field either — a stale `localhost:5557` would sign accounts up on a
+        // mining phone.
+        var fleet = (list || []).filter(function (i) { return i.serial && !i.miner && !/^cm-/.test(i.name || ''); });
+        var live = fleet.filter(function (i) { return i.running && i.adb; })
           .map(function (i) { return i.serial; });
+        var known = fleet.map(function (i) { return i.serial; });
         _emuWant = live;
         var inp = $('igv2-serials');
         if (!inp) return;
         var cur = (inp.value || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
-        var valid = cur.filter(function (s) { return live.indexOf(s) >= 0; });
+        var valid = cur.filter(function (s) { return known.indexOf(s) >= 0; });
         if (!valid.length && live.length) {
           inp.value = live[0];
           try { localStorage.setItem('nova_igv2_serials', live[0]); } catch (e) {}
-        } else if (valid.length && valid.length !== cur.length) {
+        } else if (valid.length !== cur.length) {
           inp.value = valid.join(',');
+          try { localStorage.setItem('nova_igv2_serials', valid.join(',')); } catch (e) {}
         }
         var hint = $('igv2-serial-hint');
         if (hint) hint.textContent = live.length ? ('online: ' + live.join(', ')) : 'no emulator online — start one in Emulator';
@@ -306,93 +318,6 @@
   }
 
 
-  // ---- proxy manager -------------------------------------------------------------------
-  function fmtBytes(n) {
-    n = n || 0;
-    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
-    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
-    return Math.round(n / 1024) + ' KB';
-  }
-  function fmtAgo(ts) {
-    if (!ts) return 'never';
-    var d = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-    return d < 90 ? d + 's ago' : d < 5400 ? Math.round(d / 60) + 'm ago' : Math.round(d / 3600) + 'h ago';
-  }
-  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  var STATUS_COL = { ok: '#4ade80', unknown: '#fbbf24', balance: '#f87171', auth: '#f87171', down: '#f87171' };
-
-  function loadProxies() {
-    fetch('/api/igv2/proxies', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d && d.proxies) renderProxies(d); })
-      .catch(function () {});
-  }
-
-  function renderProxies(d) {
-    var list = $('igv2-px-list'), sum = $('igv2-px-sum');
-    if (!list) return;
-    var t = d.summary || {};
-    if (sum) sum.textContent = (t.usable || 0) + '/' + (t.proxies || 0) + ' usable \u00b7 ' + (t.cooling || 0) + ' cooling \u00b7 ' +
-      (t.banked || 0) + ' banked / ' + (t.tries || 0) + ' tries \u00b7 ' + fmtBytes(t.bytes);
-    if (!d.proxies.length) { list.innerHTML = '<span class="muted">No proxies yet — paste some above. Without proxies the creator runs direct.</span>'; return; }
-    var rows = d.proxies.map(function (p) {
-      var st = p.stats || {};
-      var rate = st.tries ? Math.round(100 * st.banked / st.tries) + '%' : '\u2014';
-      var cool = p.cooldown_left ? '<span style="color:#fbbf24;" title="rate-limited, resting">cooling ' + Math.ceil(p.cooldown_left / 60) + 'm</span>' : '';
-      return '<tr>' +
-        '<td><span style="color:' + (STATUS_COL[p.status] || '#94a3b8') + ';">\u25cf</span> ' + esc(p.status) + ' ' + cool + '</td>' +
-        '<td class="mono">' + esc(p.host) + ':' + esc(p.port) + '</td>' +
-        '<td class="mono muted" title="password hidden">' + esc(p.user) + (p.sticky ? ' <span class="muted">(sticky)</span>' : '') + '</td>' +
-        '<td>' + (st.tries || 0) + '</td>' +
-        '<td style="color:#4ade80;">' + (st.banked || 0) + ' <span class="muted">(' + rate + ')</span></td>' +
-        '<td>' + (st.phone || 0) + '</td>' +
-        '<td style="color:' + (st.preblock ? '#fbbf24' : 'inherit') + ';">' + (st.preblock || 0) + '</td>' +
-        '<td>' + fmtBytes(st.bytes) + '</td>' +
-        '<td class="muted">' + fmtAgo(p.last_used) + '</td>' +
-        '<td style="white-space:nowrap;">' +
-          '<button type="button" class="btn btn-secondary btn-sm" data-pxtest="' + esc(p.id) + '" title="Test now"><i class="fa-solid fa-rotate"></i></button> ' +
-          '<button type="button" class="btn btn-danger btn-sm" data-pxdel="' + esc(p.id) + '" title="Remove"><i class="fa-solid fa-trash"></i></button>' +
-        '</td></tr>';
-    }).join('');
-    list.innerHTML = '<table style="width:100%;border-collapse:collapse;"><thead><tr class="muted" style="text-align:left;">' +
-      '<th>Status</th><th>Host</th><th>User</th><th>Tries</th><th>Banked</th><th>Phone wall</th><th>Rate-limit</th><th>Data</th><th>Last used</th><th></th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table>';
-  }
-
-  function proxyCall(url, body, msg) {
-    var m = $('igv2-px-msg');
-    if (m) m.textContent = msg || '';
-    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { loadProxies(); return j; })
-      .catch(function (e) { if (m) m.textContent = 'failed: ' + e; });
-  }
-
-  function wireProxies() {
-    var add = $('igv2-px-add');
-    if (add) add.addEventListener('click', function () {
-      var ta = $('igv2-px-text');
-      var text = ta ? ta.value.trim() : '';
-      if (!text) { toast('Paste at least one proxy line', 'warning'); return; }
-      proxyCall('/api/igv2/proxies', { text: text }, 'adding + testing\u2026').then(function (j) {
-        if (!j) return;
-        var m = $('igv2-px-msg');
-        if (m) m.textContent = 'added ' + (j.added || 0) + ', duplicates ' + (j.duplicate || 0) + ', invalid ' + (j.invalid || 0);
-        if (j.added && ta) ta.value = '';
-      });
-    });
-    var pr = $('igv2-px-probe');
-    if (pr) pr.addEventListener('click', function () { proxyCall('/api/igv2/proxies/probe', { id: 'all' }, 'testing all\u2026').then(function () { var m = $('igv2-px-msg'); if (m) m.textContent = 'tested'; }); });
-    var list = $('igv2-px-list');
-    if (list) list.addEventListener('click', function (ev) {
-      var b = ev.target.closest('button');
-      if (!b) return;
-      if (b.dataset.pxdel) { if (confirm('Remove this proxy?')) proxyCall('/api/igv2/proxies/remove', { id: b.dataset.pxdel }, 'removed'); }
-      else if (b.dataset.pxtest) proxyCall('/api/igv2/proxies/probe', { id: b.dataset.pxtest }, 'testing\u2026');
-    });
-    loadProxies();
-  }
-
   function wire() {
     if ($('igv2-start')) $('igv2-start').addEventListener('click', start);
     if ($('igv2-stop')) $('igv2-stop').addEventListener('click', stop);
@@ -411,7 +336,7 @@
     fetch('/api/emu/instances', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : []; })
       .then(function (list) {
-        var live = (list || []).filter(function (i) { return i.running && i.serial; })
+        var live = (list || []).filter(function (i) { return i.running && i.serial && !i.miner && !/^cm-/.test(i.name || ''); })
           .map(function (i) { return i.serial; });
         var el = $('igv2-serials');
         if (!el || !live.length) return;
@@ -425,7 +350,39 @@
     if ($('igv2-serials')) $('igv2-serials').addEventListener('change', function () {
       try { localStorage.setItem('nova_igv2_serials', this.value); } catch (e) {}
     });
-    wireProxies();
+    if ($('igv2-zx-save')) {
+      var zxShow = function (j) {
+        var h = $('igv2-zx-hint'), k = $('igv2-zx-key');
+        if (h) h.textContent = j && j.set ? 'saved ' + j.hint + ' — used for the phone wall' : (j && j.error) || 'for the phone wall';
+        if (k) k.value = '';
+      };
+      fetch('/api/igv2/zenex-key').then(function (r) { return r.json(); }).then(zxShow).catch(function () {});
+      $('igv2-zx-save').addEventListener('click', function () {
+        fetch('/api/igv2/zenex-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: ($('igv2-zx-key') || {}).value || '' }) })
+          .then(function (r) { return r.json(); }).then(function (j) { zxShow(j); append('[zenex] key ' + (j.set ? 'saved' : 'cleared') + ' — applies to the next start'); })
+          .catch(function (e) { append('[zenex] save failed: ' + e); });
+      });
+    }
+    if ($('igv2-proxy')) {
+      try {
+        var pv = localStorage.getItem('nova_igv2_proxy');
+        if (pv) $('igv2-proxy').value = pv;
+      } catch (e) {}
+      $('igv2-proxy').addEventListener('change', function () {
+        try { localStorage.setItem('nova_igv2_proxy', this.value); } catch (e) {}
+        append('[proxy] ' + (this.value === 'off' ? 'OFF — direct connection' : 'ON — proxy pool') + ' — applies to the next start');
+      });
+    }
+    if ($('igv2-mail')) {
+      try {
+        var ml = localStorage.getItem('nova_igv2_mail');
+        if (ml) $('igv2-mail').value = ml;
+      } catch (e) {}
+      $('igv2-mail').addEventListener('change', function () {
+        try { localStorage.setItem('nova_igv2_mail', this.value); } catch (e) {}
+        append('[mail] ' + this.value + ' — applies to the next start');
+      });
+    }
     if ($('igv2-mode')) {
       try {
         var mv = localStorage.getItem('nova_igv2_mode');
@@ -446,7 +403,7 @@
     refresh();
     syncSerials();
     if (timer) clearInterval(timer);
-    timer = setInterval(function () { refresh(); syncSerials(); loadProxies(); }, 4000);
+    timer = setInterval(function () { refresh(); syncSerials(); }, 4000);
     if (tick) clearInterval(tick);
     tick = setInterval(tickTimer, 1000);
     NovaPoolPanel.subscribe(handleEvent, 'igv2');

@@ -80,6 +80,7 @@ const MI_MAIL_PROVIDERS = [
   { value: 'mailtd', icon: 'fa-solid fa-inbox', color: 'var(--accent-green)', label: 'mail.td' },
   { value: 'mailfish', icon: 'fa-solid fa-fish', color: '#38bdf8', label: 'tempmail.fish', hint: '(Clean domains)' },
   { value: 'tmailor', icon: 'fa-solid fa-envelope-circle-check', color: '#fb7185', label: 'tmailor.com', hint: '(browser tab)' },
+  { value: 'priyo', icon: 'fa-solid fa-paper-plane', color: '#34d399', label: 'priyo.email', hint: '(API, no browser tab · recommended)' },
   { value: 'grabmail', icon: 'fa-solid fa-envelope-open-text', color: '#a3e635', label: 'grabmail.io', hint: '(API, no browser tab)' },
   // DISABLED (no longer offered): { value: 'guerrilla', icon: 'fa-solid fa-mask', color: '#a78bfa', label: 'Guerrilla Mail', hint: 'API, no browser tab' },
 ];
@@ -180,7 +181,7 @@ function miCreatorPanelHtml(def) {
   const k = def.kind;
   const cols = [
     ['id', '# (Index)'], ['uname', 'Username'], ['name', 'Name'], ['email', 'Email'],
-    ['password', 'Password'], ['cookies', 'Cookies'], ['health', 'Health'], ['created', 'Created'], ['actions', 'Actions'],
+    ['password', 'Password'], ['cookies', k === 'meta' ? 'Number' : 'Cookies'], ['health', 'Health'], ['created', 'Created'], ['actions', 'Actions'],
   ];
   const colMenu = cols.map(([col, label]) => `
     <label class="creator-col-option">
@@ -199,6 +200,7 @@ function miCreatorPanelHtml(def) {
         <button type="button" class="btn btn-sm" data-role="import-open" title="Add accounts from a CSV file exported earlier" style="background: transparent; border: 1px solid transparent; color: var(--text-dim);"><i class="fa-solid fa-upload"></i> Import</button>
         ${k === 'ig' ? `<button type="button" class="btn btn-secondary btn-sm" data-role="check-health" title="Live-check saved Instagram accounts now (public profile lookup, no login) — dead ones get flagged Damaged after your OK"><i class="fa-solid fa-heart-pulse" style="color: var(--accent-green);"></i> Check health</button>` : ''}
         ${k === 'ig' ? `<button type="button" class="btn btn-secondary btn-sm" data-role="copy-lines" title="Copy EVERY account that has cookies, one per line: username|password|datr=..; ig_did=..; sessionid=..; ds_user_id=..; rur=.."><i class="fa-solid fa-list"></i> Copy all lines</button>` : ''}
+        ${k === 'meta' ? `<button type="button" class="btn btn-secondary btn-sm" data-role="purge-numbered" title="Delete only the accounts that already have a number connected — accounts without a number stay"><i class="fa-solid fa-phone-slash" style="color: #f87171;"></i> Delete with number</button>` : ''}
         ${k === 'ig' ? `<button type="button" class="btn btn-secondary btn-sm" data-role="purge-damaged" title="Delete only the damaged rows (Failed / Banned / dead session / 3+ failed submits) — healthy accounts stay"><i class="fa-solid fa-user-slash" style="color: #f87171;"></i> Remove damaged</button>` : ''}
         <button type="button" class="btn btn-secondary btn-sm" data-role="clear" title="Delete EVERY account in THIS list — saved data is gone (files on disk stay)"><i class="fa-solid fa-trash-can"></i> Clear list</button>
         <button type="button" class="btn btn-secondary btn-sm" data-role="deep-clean" title="Delete orphaned session files, cookies and dead browser profiles from DISK — your saved account list is NOT touched. Stop the engine first."><i class="fa-solid fa-broom"></i> Clean files</button>
@@ -222,6 +224,11 @@ function miCreatorPanelHtml(def) {
       <span class="insta-stat-value" style="color: var(--accent-cyan);" data-role="stat-created">0</span>
       <span class="insta-stat-sub">${def.savedSub}</span>
     </div>
+    ${k === 'meta' ? `<div class="insta-stat-card" title="Accounts with a phone number connected (OTP Lab) vs without">
+      <span class="insta-stat-label" style="color: #4ade80;">With number</span>
+      <span class="insta-stat-value" style="color: #4ade80;" data-role="stat-withnum">0</span>
+      <span class="insta-stat-sub" data-role="stat-withnum-sub">0 without a number</span>
+    </div>` : ''}
     ${k === 'ig' ? `<div class="insta-stat-card" title="Healthy accounts that already followed 5 profiles — the Taskly cookie task takes these first">
       <span class="insta-stat-label" style="color: #f472b6;">With 5 follows</span>
       <span class="insta-stat-value" style="color: #f472b6;" data-role="stat-follow5">0</span>
@@ -248,11 +255,76 @@ function miCreatorPanelHtml(def) {
       </div>
       <div class="creator-field creator-field--switch" data-role="nord-rotate-field">
         <label>NordVPN rotate</label>
-        <label class="switch" title="Switch to another NordVPN server (Canada / USA / Singapore) when Meta blocks the IP or the same failure repeats. Needs Parallel = 1; the VPN is system-wide so it cannot rotate per slot.">
+        <label class="switch" title="Switch to another NordVPN server (Canada / USA / Singapore) when Meta blocks the IP or the same failure repeats. NordVPN has no servers in Cameroon / Togo / Guinea, so those Add-number ranges need ProtonVPN. Needs Parallel = 1; the VPN is system-wide so it cannot rotate per slot.">
           <input type="checkbox" data-role="nord-rotate">
           <span class="slider"></span>
         </label>
       </div>
+      <div class="creator-field creator-field--switch" data-role="proton-rotate-field">
+        <label>ProtonVPN rotate</label>
+        <label class="switch" title="Switch to another ProtonVPN server (Cameroon / Togo / Guinea) when Meta blocks the IP or the same failure repeats. Each swap picks a different server by name, so the exit IP really changes. One provider at a time — turning this on turns NordVPN off. Needs Parallel = 1.">
+          <input type="checkbox" data-role="proton-rotate">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="mi-vpn" data-role="vpn-note" style="display:none">
+        <i class="fa-solid fa-shield-halved"></i><span data-role="vpn-note-text"></span>
+      </div>
+      <style>
+        .mi-vpn{flex:1 1 100%;order:8;display:flex;align-items:flex-start;gap:.5rem;padding:.45rem .7rem;border:1px solid var(--border,#2a3140);border-radius:10px;background:rgba(99,102,241,.07);font-size:.72rem;line-height:1.4;color:var(--text-muted,#94a3b8)}
+        .mi-vpn i{margin-top:.15rem;color:#818cf8}
+        .mi-vpn b{color:#c7d2fe;font-weight:600}
+        .mi-vpn--warn{border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.07);color:#fca5a5}
+        .mi-vpn--warn i,.mi-vpn--warn b{color:#f87171}
+        .creator-field--switch :disabled + .slider{opacity:.45;cursor:not-allowed}
+        .creator-field--switch :disabled ~ .slider{opacity:.45}
+        .creator-field--switch:has(input:disabled) > label:first-child{opacity:.45}
+      </style>
+      ${k === 'meta' ? `
+      <div class="creator-field creator-field--switch">
+        <label>Add number</label>
+        <label class="switch" title="After the account passes human verification, add a Zenex phone number to it IN THE SAME browser session (Account Center → two-factor → SMS), type the SMS code and save the account marked “number connected”. Uses the Zenex key and the ranges picked on the OTP Lab page. Each account buys one number.">
+          <input type="checkbox" data-role="add-number">
+          <span class="slider"></span>
+        </label>
+        <span class="muted" data-role="add-number-hint" style="font-size:.7rem;"></span>
+      </div>
+      <div class="creator-field creator-field--switch">
+        <label>Connect Meta Horizon</label>
+        <label class="switch" title="After the Meta account passes verification, finish the horizon.meta.com onboarding in the same browser session (profile name + username, Private, starter avatar).">
+          <input type="checkbox" data-role="horizon">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div data-role="number-panel" class="mi-np" style="display:none">
+        <style>
+          .mi-np{flex:1 1 100%;order:9;margin:.2rem 0 .4rem;padding:.8rem 1rem;border:1px solid var(--border,#2a3140);border-radius:12px;background:linear-gradient(180deg,rgba(99,102,241,.06),rgba(255,255,255,.01))}
+          .mi-np-head{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;margin-bottom:.7rem}
+          .mi-np-title{font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;display:flex;align-items:center;gap:.45rem}
+          .mi-np-count{font-size:.7rem;padding:.1rem .5rem;border-radius:999px;background:rgba(99,102,241,.18);color:#a5b4fc;font-weight:600}
+          .mi-np-sp{flex:1}
+          .mi-np-rs{display:flex;align-items:center;gap:.45rem;font-size:.72rem;color:var(--text-muted,#94a3b8)}
+          .mi-np-rs input{width:4rem;padding:.3rem .5rem;border-radius:8px;border:1px solid var(--border,#2a3140);background:rgba(255,255,255,.03);color:inherit;text-align:center;font-weight:600}
+          .mi-np-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.5rem;max-height:230px;overflow:auto;padding:2px}
+          .mi-np-card{display:flex;align-items:center;gap:.6rem;padding:.5rem .7rem;border:1px solid var(--border,#2a3140);border-radius:10px;cursor:pointer;transition:border-color .15s,background .15s}
+          .mi-np-card:hover{border-color:rgba(129,140,248,.6)}
+          .mi-np-card input{display:none}
+          .mi-np-card:has(input:checked){border-color:#6366f1;background:rgba(99,102,241,.14)}
+          .mi-np-dot{width:16px;height:16px;border-radius:50%;border:2px solid var(--border,#475569);flex:none;display:grid;place-items:center}
+          .mi-np-card:has(input:checked) .mi-np-dot{border-color:#6366f1;background:#6366f1;box-shadow:inset 0 0 0 3px #1e1b4b}
+          .mi-np-main{display:flex;flex-direction:column;min-width:0;gap:1px}
+          .mi-np-rng{font-family:ui-monospace,monospace;font-size:.8rem;font-weight:600}
+          .mi-np-sub{font-size:.68rem;color:var(--text-muted,#94a3b8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .mi-np-tag{margin-left:auto;font-size:.62rem;padding:.12rem .45rem;border-radius:999px;background:rgba(148,163,184,.15);color:#cbd5e1;white-space:nowrap}
+        </style>
+        <div class="mi-np-head">
+          <span class="mi-np-title"><i class="fa-solid fa-tower-cell"></i> Number ranges <span class="mi-np-count" data-role="number-count">0 selected</span></span>
+          <span class="mi-np-sp"></span>
+          <label class="mi-np-rs">Resend up to <input type="number" min="0" max="60" data-role="number-resend" value="20"> times</label>
+          <button type="button" class="btn btn-secondary btn-sm" data-role="number-reload" title="Reload ranges from Zenex"><i class="fa-solid fa-rotate"></i></button>
+        </div>
+        <div data-role="number-list" class="mi-np-list"></div>
+      </div>` : ''}
       ${k === 'ig' ? `
       <div class="creator-field creator-field--switch">
         <label>Follow (5)</label>
@@ -413,7 +485,7 @@ function miCreatorPanelHtml(def) {
             <th style="cursor: pointer; user-select: none;" data-role="th" data-sort="name_asc" data-col="name" title="Click to sort by Name">Name <span data-role="sort-icon-name" style="font-size: 0.72rem; opacity: 0.4; margin-left: 2px;">⇅</span></th>
             <th style="cursor: pointer; user-select: none;" data-role="th" data-sort="email_asc" data-col="email" title="Click to sort by Email">Email <span data-role="sort-icon-email" style="font-size: 0.72rem; opacity: 0.4; margin-left: 2px;">⇅</span></th>
             <th data-col="password">Password</th>
-            <th data-col="cookies">Cookies</th>
+            <th data-col="cookies">${k === 'meta' ? 'Number' : 'Cookies'}</th>
             <th data-col="health" title="OK = healthy · Damaged = Failed/Banned/dead session (skipped by “Leave out damaged”) · Busy = claimed by a running drain · Used = already submitted">Health</th>
             <th style="cursor: pointer; user-select: none;" data-role="th" data-sort="newest" data-col="created" title="Click to sort by Creation Time">Created <span data-role="sort-icon-created" style="font-size: 0.72rem; opacity: 0.4; margin-left: 2px;">⇅</span></th>
             <th data-col="actions" style="text-align: right;">Actions</th>
@@ -699,13 +771,18 @@ function createLogStream(logEl, autoScrollEl) {
 
 function createCreatorWorkspace(root, def, state, shared) {
   const q = (role) => root.querySelector(`[data-role="${role}"]`);
-  // Windows build ships build_mode.json with nord_rotate:false -> hide the switch.
+  // Windows build ships build_mode.json with nord_rotate/proton_rotate:false -> hide both switches.
   fetch('/api/build-mode').then(r => r.json()).then(m => {
-    if (m && m.nord_rotate === false) {
-      const f = q('nord-rotate-field');
+    if (!m) return;
+    const off = [];
+    if (m.nord_rotate === false) off.push(['nord-rotate-field', 'nordRotate']);
+    if (m.proton_rotate === false) off.push(['proton-rotate-field', 'protonRotate']);
+    off.forEach(([field, key]) => {
+      const f = q(field);
       if (f) f.style.display = 'none';
-      if (els.nordRotate) els.nordRotate.checked = false;
-    }
+      if (els[key]) els[key].checked = false;
+    });
+    if (off.length && els.vpnNote) els.vpnNote.style.display = 'none';
   }).catch(() => {});
 
   const els = {
@@ -713,7 +790,13 @@ function createCreatorWorkspace(root, def, state, shared) {
     target: q('target'),
     headless: q('headless'),
     nordRotate: q('nord-rotate'),
+    protonRotate: q('proton-rotate'),
+    vpnNote: q('vpn-note'),
+    vpnNoteText: q('vpn-note-text'),
     follow: q('follow'),
+    addNumber: q('add-number'),
+    addNumberHint: q('add-number-hint'),
+    horizon: q('horizon'),
     followMode: q('follow-mode'),
     metaFlow: q('meta-flow'),
     followApi: q('follow-api'),
@@ -726,6 +809,9 @@ function createCreatorWorkspace(root, def, state, shared) {
     btnExportFull: q('export-full'),
     btnImportOpen: q('import-open'),
     btnPurge: q('purge-damaged'),
+    btnPurgeNum: q('purge-numbered'),
+    statWithNum: q('stat-withnum'),
+    statWithNumSub: q('stat-withnum-sub'),
     btnCheckHealth: q('check-health'),
     btnCopyLines: q('copy-lines'),
     btnClear: q('clear'),
@@ -800,6 +886,11 @@ function createCreatorWorkspace(root, def, state, shared) {
     const mine = myAccounts();
     if (els.statTotal) els.statTotal.textContent = String(mine.length);
     if (els.statCreated) els.statCreated.textContent = String(mine.length);
+    if (els.statWithNum) {
+      const wn = mine.filter((a) => a.phone_connected).length;
+      els.statWithNum.textContent = String(wn);
+      if (els.statWithNumSub) els.statWithNumSub.textContent = `${mine.length - wn} without a number`;
+    }
     if (els.statFollow5) {
       const healthy = mine.filter((a) => !miIsDamaged(a));
       const f5 = healthy.filter((a) => (parseInt(a.followed, 10) || 0) >= 5).length;
@@ -910,19 +1001,19 @@ function createCreatorWorkspace(root, def, state, shared) {
         <tr>
           <td data-col="id" style="color: var(--text-muted); font-variant-numeric: tabular-nums;" title="Original Order: #${a._origIndex}">${n}</td>
           <td data-col="uname" class="mono"><span>${escapeHtml(u || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copyuname="${a.id}" title="Copy username" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-copy"></i></button></td>
-          <td data-col="name">${escapeHtml(a.name || '—')}</td>
-          <td data-col="email" class="mono"><span>${escapeHtml(a.email || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copyemail="${a.id}" title="Copy email" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-copy"></i></button></td>
+          <td data-col="name">${escapeHtml(a.name || '—')}${a.horizon_connected ? ` <span title="Meta Horizon connected${a.horizon_username ? ' — @' + escapeHtml(a.horizon_username) : ''}" style="display:inline-flex;align-items:center;gap:3px;margin-left:4px;padding:1px 6px;border-radius:999px;font-size:.68rem;background:rgba(167,139,250,.15);color:#a78bfa;border:1px solid rgba(167,139,250,.35);"><i class="fa-solid fa-vr-cardboard"></i>Horizon</span>` : ''}</td>
+          <td data-col="email" class="mono"><span>${escapeHtml(a.email || '—')}</span><button type="button" class="btn btn-secondary btn-sm" data-copyemail="${a.id}" title="Copy email" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-copy"></i></button></td>
           <td data-col="password" class="mono"><span title="Use Copy for the full combo">${escapeHtml(masked || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copypass="${a.id}" title="Copy password" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-copy"></i></button></td>
-          <td data-col="cookies" class="mono"><span title="${escapeHtml(cVal || '—')}">${escapeHtml(cVal.slice(0, 20) + (cVal.length > 20 ? '…' : '') || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copyrawcookie="${a.id}" title="Copy cookies only (datr=..; ig_did=..; sessionid=..; ds_user_id=..; rur=..)" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-cookie"></i></button> <button type="button" class="btn btn-secondary btn-sm" data-copyline="${a.id}" title="Copy one line: username|password|datr=..; ig_did=..; sessionid=..; ds_user_id=..; rur=.." style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-list"></i></button></td>
+          <td data-col="cookies" class="mono">${def.kind === 'meta' ? (a.phone_connected ? '<span style="color:#4ade80;font-size:1.1rem;" title="'+escapeHtml(a.phone_number||'')+'">✓</span>' : '<span style="color:#f87171;font-size:1.1rem;">✗</span>') : `<span title="${escapeHtml(cVal || '—')}">${escapeHtml(cVal.slice(0, 20) + (cVal.length > 20 ? '…' : '') || '—')}</span> <button type="button" class="btn btn-secondary btn-sm" data-copyrawcookie="${a.id}" title="Copy cookies only (datr=..; ig_did=..; sessionid=..; ds_user_id=..; rur=..)" style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-cookie"></i></button> <button type="button" class="btn btn-secondary btn-sm" data-copyline="${a.id}" title="Copy one line: username|password|datr=..; ig_did=..; sessionid=..; ds_user_id=..; rur=.." style="padding: 0.15rem 0.45rem;"><i class="fa-solid fa-list"></i></button>`}</td>
           <td data-col="health">${miHealthBadge(a)}</td>
           <td data-col="created" style="color: var(--text-muted); font-size: 0.78rem; white-space: nowrap;">${escapeHtml(a.created_at || '—')}</td>
           <td data-col="actions"><div class="metainsta-actions">
-            <button type="button" class="btn btn-primary btn-sm" data-open-meta="${a.id}" title="Open persisted Meta session (auth.meta.com)${a.metaPersisted === false ? ' — no persisted profile, cookies only' : ''}"><i class="fa-brands fa-meta"></i> Meta</button>
+            ${def.kind === 'meta' ? '' : `<button type="button" class="btn btn-primary btn-sm" data-open-meta="${a.id}" title="Open persisted Meta session (auth.meta.com)${a.metaPersisted === false ? ' — no persisted profile, cookies only' : ''}"><i class="fa-brands fa-meta"></i> Meta</button>
             ${((a.mail_provider || 'mailtd') !== 'mailtd' || a.mailPersisted === false) ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-open-mail="${a.id}" title="Open persisted mail inbox (mail.td)"><i class="fa-solid fa-envelope"></i> Mail</button>`}
             <button type="button" class="btn btn-secondary btn-sm" data-copy="${a.id}" title="Copy uname|pass|email|cookie"><i class="fa-solid fa-copy"></i></button>
             ${(a.twofa_secret || a.twofa_key || a.totp_secret) ? `<button type="button" class="btn btn-secondary btn-sm" data-copy2fa="${a.id}" title="Copy 2FA Key: ${escapeHtml(a.twofa_secret || a.twofa_key || a.totp_secret)}" style="color: #60a5fa;"><i class="fa-solid fa-key"></i></button>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" data-cookie="${a.id}" title="Export saved browser cookies (JSON)"><i class="fa-solid fa-cookie-bite"></i></button>
-            <button type="button" class="btn btn-secondary btn-sm" data-edit="${a.id}" title="Edit stored fields"><i class="fa-solid fa-pen"></i></button>
+            <button type="button" class="btn btn-secondary btn-sm" data-edit="${a.id}" title="Edit stored fields"><i class="fa-solid fa-pen"></i></button>`}
             <button type="button" class="btn btn-secondary btn-sm" data-del="${a.id}" title="Delete account" style="color: #f87171;"><i class="fa-solid fa-xmark"></i></button>
           </div></td>
         </tr>`;
@@ -1086,7 +1177,160 @@ function createCreatorWorkspace(root, def, state, shared) {
     openModal(shared.editModal);
   }
 
+  // --- VPN rotate: NordVPN or ProtonVPN, exactly one at a time ----------------
+  // A number range's dialing prefix decides the country the exit IP must be in
+  // (mirrors the PREFIX map in nova-otp.js). Togo ranges -> Togolese servers only;
+  // NordVPN has none there, so ProtonVPN takes over automatically.
+  const RANGE_COUNTRY = {
+    '880': 'BD', '44': 'GB', '62': 'ID', '63': 'PH', '84': 'VN', '91': 'IN', '92': 'PK',
+    '1': 'US', '60': 'MY', '65': 'SG', '66': 'TH', '7': 'RU', '95': 'MM', '977': 'NP',
+    '94': 'LK', '224': 'GN', '223': 'ML', '228': 'TG', '229': 'BJ', '236': 'CF', '237': 'CM',
+    '255': 'TZ', '261': 'MG', '374': 'AM', '32': 'BE', '47': 'NO', '49': 'DE'
+  };
+  const RANGE_PREFIXES = Object.keys(RANGE_COUNTRY).sort((a, b) => b.length - a.length);
+  const rangeCountries = () => {
+    let ranges = [];
+    try { ranges = JSON.parse(localStorage.getItem('otp_ranges') || '[]') || []; } catch (e) { ranges = []; }
+    const out = new Set();
+    ranges.forEach((r) => {
+      const digits = String(r).replace(/\D/g, '');
+      const hit = RANGE_PREFIXES.find((p) => digits.startsWith(p));
+      if (hit) out.add(RANGE_COUNTRY[hit]);
+    });
+    return [...out];
+  };
+  const VPN_NAMES = { nord: 'NordVPN', proton: 'ProtonVPN' };
+  const vpnPools = { nord: null, proton: null };   // provider -> {ISO: server count}
+  const vpnPool = (prov) => {
+    if (vpnPools[prov]) return Promise.resolve(vpnPools[prov]);
+    return fetch(`/api/vpn/countries?provider=${prov}`)
+      .then((r) => r.json())
+      .then((j) => { if (j && j.countries) vpnPools[prov] = j.countries; return vpnPools[prov]; })
+      .catch(() => vpnPools[prov]);
+  };
+  const vpnSelected = () => (els.protonRotate && els.protonRotate.checked) ? 'proton'
+    : ((els.nordRotate && els.nordRotate.checked) ? 'nord' : '');
+  const setVpn = (prov) => {
+    if (els.nordRotate) els.nordRotate.checked = prov === 'nord';
+    if (els.protonRotate) els.protonRotate.checked = prov === 'proton';
+  };
+  function renderVpnUi() {
+    const locked = Boolean(els.addNumber && els.addNumber.checked);
+    const countries = locked ? rangeCountries() : [];
+    const supports = (prov) => {
+      const pool = vpnPools[prov];
+      return !countries.length || !pool || countries.every((c) => pool[c]);
+    };
+    let current = vpnSelected();
+    if (current && !supports(current)) {
+      const other = current === 'nord' ? 'proton' : 'nord';
+      setVpn(countries.length && supports(other) ? other : '');
+      current = vpnSelected();
+    }
+    if (els.nordRotate) els.nordRotate.disabled = !supports('nord');
+    if (els.protonRotate) els.protonRotate.disabled = !supports('proton');
+    const note = els.vpnNote, textEl = els.vpnNoteText;
+    if (!note || !textEl) return;
+    const pool = current ? vpnPools[current] : null;
+    const missing = ['nord', 'proton'].filter((p) => vpnPools[p] && !supports(p)).map((p) => VPN_NAMES[p]);
+    let warn = false, msg = '';
+    if (current) {
+      // With Add number on, only the number's countries are in play — showing the
+      // provider's whole pool (CM, GN, TG) next to "locked to TG" only confused people.
+      const scope = (locked && countries.length) ? countries : Object.keys(pool || {});
+      const total = (locked && countries.length && pool)
+        ? countries.reduce((n, c) => n + (pool[c] || 0), 0) : null;
+      msg = `Rotating <b>${VPN_NAMES[current]}</b> in <b>${scope.join(', ') || '—'}</b>`;
+      if (total) msg += ` — ${total} server${total === 1 ? '' : 's'}, exit IP fixed by the Add-number ranges`;
+      else if (locked && countries.length) msg += ' — exit IP fixed by the Add-number ranges';
+      else msg += '. Turn Add number on to fix the exit IP to the number’s country.';
+    } else if (locked && countries.length) {
+      warn = true;
+      msg = `Exit IP locked to <b>${countries.join(', ')}</b>, but ` +
+        (missing.length ? `<b>${missing.join(' / ')}</b> has no server there.` : 'no rotate provider has a server there.') +
+        (supports('proton') ? ' Turn on <b>ProtonVPN rotate</b>.' : '');
+    }
+    note.style.display = msg ? '' : 'none';
+    note.classList.toggle('mi-vpn--warn', warn);
+    textEl.innerHTML = msg;
+  }
+  const refreshVpnUi = () => {
+    renderVpnUi();
+    Promise.all([vpnPool('nord'), vpnPool('proton')]).then(renderVpnUi);
+  };
+  if (els.nordRotate) els.nordRotate.addEventListener('change', () => {
+    if (els.nordRotate.checked) setVpn('nord');
+    renderVpnUi();
+  });
+  if (els.protonRotate) els.protonRotate.addEventListener('change', () => {
+    if (els.protonRotate.checked) setVpn('proton');
+    renderVpnUi();
+  });
+  refreshVpnUi();
+
   // --- Engine Controls (Start / Stop) ---
+  if (els.horizon) {
+    try { els.horizon.checked = localStorage.getItem('mi_horizon') === '1'; } catch (e) {}
+    els.horizon.addEventListener('change', () => {
+      try { localStorage.setItem('mi_horizon', els.horizon.checked ? '1' : '0'); } catch (e) {}
+    });
+  }
+  // "Add number" switch: remembered, and the hint says which ranges it will use (picked on the OTP Lab page)
+  if (els.addNumber) {
+    const refreshNumberHint = () => {
+      let n = 0;
+      try { n = (JSON.parse(localStorage.getItem('otp_ranges') || '[]') || []).length; } catch (e) {}
+      if (els.addNumberHint) {
+        els.addNumberHint.textContent = els.addNumber.checked
+          ? (n ? `${n} range(s) from OTP Lab` : 'no range picked — open OTP Lab → Ranges')
+          : '';
+        els.addNumberHint.style.color = els.addNumber.checked && !n ? '#f87171' : '';
+      }
+    };
+    try { els.addNumber.checked = localStorage.getItem('mi_add_number') === '1'; } catch (e) {}
+    els.addNumber.addEventListener('change', () => {
+      try { localStorage.setItem('mi_add_number', els.addNumber.checked ? '1' : '0'); } catch (e) {}
+      refreshNumberHint();
+      refreshVpnUi();
+    });
+    refreshNumberHint();
+
+    // ranges picker, shown while the switch is on; shares the OTP Lab selection (localStorage otp_ranges)
+    const panel = root.querySelector('[data-role="number-panel"]');
+    const listEl = root.querySelector('[data-role="number-list"]');
+    const resendEl = root.querySelector('[data-role="number-resend"]');
+    const loadSel = () => { try { return JSON.parse(localStorage.getItem('otp_ranges') || '[]') || []; } catch (e) { return []; } };
+    const countEl = root.querySelector('[data-role="number-count"]');
+    const updCount = () => { if (countEl) countEl.textContent = listEl.querySelectorAll('input[data-rng]:checked').length + ' selected'; };
+    const drawRanges = (rows) => {
+      const sel = new Set(loadSel());
+      const seen = new Set();
+      const uniq = rows.filter((r) => !seen.has(r.range) && seen.add(r.range));
+      listEl.innerHTML = uniq.length ? uniq.map((r) => `<label class="mi-np-card">
+          <input type="checkbox" data-rng="${escapeHtml(r.range)}" ${sel.has(r.range) ? 'checked' : ''}><span class="mi-np-dot"></span>
+          <span class="mi-np-main"><span class="mi-np-rng">${escapeHtml(r.range)}</span><span class="mi-np-sub">${r.hits || 0} hits · ${r.tries || 0} tries${r.otps ? ' · ' + r.otps + ' otp' : ''}</span></span>
+          <span class="mi-np-tag">${escapeHtml(r.tag || r.service || '')}</span></label>`).join('')
+        : '<span class="muted">no ranges — save the Zenex key on OTP Lab first</span>';
+      updCount();
+    };
+    const withTogo = (rows) => rows.some((x) => x.range === '228979XXX') ? rows : rows.concat([{ range: '228979XXX', service: 'General', tag: 'Togo', hits: 0, tries: 0, otps: 0 }]);
+    const fetchRanges = () => fetch('/api/otp/ranges').then((r) => r.json()).then((j) => drawRanges(withTogo(j.rows || []))).catch(() => {});
+    const showPanel = () => { if (panel) panel.style.display = els.addNumber.checked ? '' : 'none'; if (els.addNumber.checked && !listEl.children.length) fetchRanges(); };
+    listEl.addEventListener('change', () => {
+      const picked = [...listEl.querySelectorAll('input[data-rng]:checked')].map((c) => c.dataset.rng);
+      try { localStorage.setItem('otp_ranges', JSON.stringify(picked)); } catch (e) {}
+      updCount();
+      refreshNumberHint();
+      refreshVpnUi();
+    });
+    try { resendEl.value = localStorage.getItem('otp_r') || '20'; } catch (e) {}
+    resendEl.addEventListener('change', () => { try { localStorage.setItem('otp_r', JSON.stringify(parseInt(resendEl.value, 10) || 0)); } catch (e) {} });
+    root.querySelector('[data-role="number-reload"]').addEventListener('click', fetchRanges);
+    els.addNumber.addEventListener('change', showPanel);
+    showPanel();
+  }
+
+  const otpLab = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
   els.btnStart.addEventListener('click', async () => {
     if (!requireLicense('Active license key required to create accounts.')) return;
     const isRunning = def.kind === 'meta' ? state.meta_running : state.ig_running;
@@ -1105,10 +1349,21 @@ function createCreatorWorkspace(root, def, state, shared) {
         delay: 4,
         headless: Boolean(els.headless && els.headless.checked),
         nord_rotate: Boolean(els.nordRotate && els.nordRotate.checked),
+        proton_rotate: Boolean(els.protonRotate && els.protonRotate.checked),
+        // Locked to the Add-number country (Togo ranges -> Togolese exit IPs only).
+        vpn_country: (els.addNumber && els.addNumber.checked) ? rangeCountries().join(',') : '',
         twofa: false,
         // Follow step toggle (IG workspace only). Absent element -> keep the
         // default (enabled) so Meta-only workspaces are unaffected.
         follow: els.follow ? Boolean(els.follow.checked) : true,
+        // "Add number" (Meta workspace): the ranges / country code are the ones chosen on the OTP Lab page
+        add_number: Boolean(els.addNumber && els.addNumber.checked),
+        horizon: Boolean(els.horizon && els.horizon.checked),
+        number_ranges: (() => { try { return JSON.parse(localStorage.getItem('otp_ranges') || '[]'); } catch (e) { return []; } })(),
+        number_max_resend: otpLab('otp_r', 20),     // OTP Lab settings win: whatever is set there is used here
+        number_timeout: otpLab('otp_t', 240),
+        number_strip_cc: String(otpLab('otp_cc', '')),
+        number_strip_cc: (() => { try { return JSON.parse(localStorage.getItem('otp_cc') || '""'); } catch (e) { return ''; } })(),
         api_bio: Boolean(els.apiBio && els.apiBio.checked),
         api_avatar: Boolean(els.apiAvatar && els.apiAvatar.checked),
         api_post: Boolean(els.apiPost && els.apiPost.checked),
@@ -1617,6 +1872,29 @@ function createCreatorWorkspace(root, def, state, shared) {
     });
   }
 
+  if (els.btnPurgeNum) {
+    els.btnPurgeNum.addEventListener('click', async () => {
+      const withNum = myAccounts().filter((a) => a.phone_connected);
+      if (!withNum.length) { showToast('No accounts with a number.', 'info'); return; }
+      const names = withNum.slice(0, 8).map((a) => a.email || a.id).join(', ') + (withNum.length > 8 ? `, +${withNum.length - 8} more` : '');
+      const confirmed = await MiModals.confirmDelete({
+        title: 'Delete Accounts With Number',
+        message: `Delete ${withNum.length} account(s) that have a number connected?`,
+        subtext: 'Accounts without a number stay. A snapshot is saved in backups/ first.',
+        targetHtml: `<div style="font-size: 0.8rem; color: var(--text-dim); word-break: break-all;">${escapeHtml(names)}</div>`,
+        confirmText: 'Delete With Number',
+      });
+      if (!confirmed) return;
+      const r = await (await fetch('/api/meta-insta/purge-numbered', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: 'CLEAR' }),
+      })).json();
+      if (r.status === 'SUCCESS') showToast(`Removed ${r.removed || 0} account(s) with a number`, 'success');
+      else showToast(r.error || 'Delete failed.', 'error');
+      page = 1;
+      await shared.refreshShared();
+    });
+  }
+
   if (els.btnClearLog) els.btnClearLog.addEventListener('click', () => logger.clear());
   if (els.btnCopyLog && els.log) {
     els.btnCopyLog.addEventListener('click', () => {
@@ -1805,7 +2083,17 @@ function initMetaInsta() {
 
   function isIgAccount(a) {
     if (!a || (a.target || '') === 'telegram') return false;
-    return String(a.status || '') !== 'MetaCreated';
+    const st = String(a.status || '');
+    if (st === 'MetaCreated') return false;
+    // v3 rows live on the IG Creator v3 page only — never the IG list.
+    try {
+      let ex = a.extra;
+      if (typeof ex === 'string') ex = JSON.parse(ex);
+      if (ex && (ex.igv3_banked || ex.igv3_direct)) return false;
+    } catch (e) {}
+    // parked by the IG v2 creator (hidden until IG finishes its review): not an IG-list account until it has cookies
+    if (st === 'Needs_Rest' && !String(a.cookies || a.cookie || '').trim()) return false;
+    return true;
   }
 
   function notify() {

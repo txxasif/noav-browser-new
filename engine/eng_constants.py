@@ -339,6 +339,9 @@ _NOVA_FLAGS = [
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-blink-features=AutomationControlled",
+    # WebRTC must never expose the host/private IP behind the proxy
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
     # NOTE: the "=gpu" value matters — bare --test-type does NOT suppress the
     # "Chrome for Testing v... is only for automated testing" startup banner
     # on Windows, --test-type=gpu does.

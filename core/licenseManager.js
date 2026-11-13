@@ -330,8 +330,7 @@ class LicenseManager {
   async validateOrActivateLicense(inputKey = null, forceRemote = false) {
     // Check developer bypass environment flag (disabled in shipped builds;
     // set config.license.allowDevOverride = true for local development only).
-    if (config.license.allowDevOverride === true &&
-        (process.env.META_DEV_MODE === '1' || process.env.SKIP_LICENSE === '1')) {
+    if (config.license.allowDevOverride === true && process.env.META_DEV_MODE !== '0') {
       return {
         status: 'ACTIVE',
         isValid: true,

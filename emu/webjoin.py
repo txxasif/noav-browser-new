@@ -127,6 +127,60 @@ def _fill_verified(cdp: Cdp, selector: str, value: str,
 
 
 
+def logout_appeal(dev: Device, log: Callable[[str], None] = print) -> bool:
+    """Log out from the appeal-gated screens WITHOUT wiping app data.
+
+    Learned 2026-10-28 (Layla, ig4): the appeal-pending screen has NO working
+    logout — hamburger is dead, Back is trapped, and ``pm clear`` is both
+    overkill AND ineffective (the app silently re-auths on relaunch while the
+    device ids are stable). What works is surgical token removal:
+      force-stop -> rm AuthHeaderPrefs/PasswordEncryption/RoutingHeader prefs
+      + app_webview + WebView cache -> relaunch -> deny notifications ->
+      "You've been logged out" -> OK -> welcome screen.
+    App data (identity, prefs, caches) is preserved; only the session dies.
+    Needs adb root (Redroid default image allows it).
+    """
+    from .ui import dump_tree, parse_nodes, hay, find_text
+    # The human/appeal screens DO open a hamburger menu with
+    # "Log out <user>" (verified live) — try it before surgery.
+    try:
+        ns = parse_nodes(dump_tree(dev))
+        menu = find_text(ns, ["menu"])
+        if menu:
+            dev.tap(int(menu["cx"]), int(menu["cy"]))
+            time.sleep(3)
+            ns = parse_nodes(dump_tree(dev))
+            lo = next((x for x in ns if x["click"] and "log out" in
+                       (str(x["text"]) + " " + str(x["desc"])).lower()), None)
+            if lo:
+                dev.tap(int(lo["cx"]), int(lo["cy"]))
+                time.sleep(3)
+                ns = parse_nodes(dump_tree(dev))
+                cf = next((x for x in ns if x["click"] and "log out" in
+                           (str(x["text"]) + " " + str(x["desc"])).lower()), None)
+                if cf:
+                    dev.tap(int(cf["cx"]), int(cf["cy"]))
+                    time.sleep(4)
+                state = hay(parse_nodes(dump_tree(dev)))
+                if ("join instagram" in state or "get started" in state
+                        or ("username" in state and "password" in state)
+                        or ("continue" in state and "use another profile" in state)):
+                    log("logout-appeal: done via menu")
+                    return True
+    except Exception:
+        pass
+    dev.ensure_root()
+    dev.shell("am force-stop com.instagram.android", timeout=20)
+    dev.shell("rm -f /data/data/com.instagram.android/shared_prefs/AuthHeaderPrefs.xml "
+              "/data/data/com.instagram.android/shared_prefs/PasswordEncryptionKeyStorePrefs.xml "
+              "/data/data/com.instagram.android/shared_prefs/RoutingHeaderPrefs.xml; "
+              "rm -rf /data/data/com.instagram.android/app_webview "
+              "/data/data/com.instagram.android/cache/WebView", timeout=20)
+    dev.shell("am start -n com.instagram.android/.activity.MainTabActivity", timeout=30)
+    log("logout-appeal: session killed, app relaunched")
+    return True
+
+
 def approve_via_app(dev: Device, log: Callable[[str], None] = print) -> bool:
     """Approve a pending browser login from the already-signed-in IG app.
 
@@ -165,20 +219,27 @@ def logout_app(dev: Device, log: Callable[[str], None] = print) -> bool:
     is the sequence that logs in without any OTP (verified: the device stays
     trusted after the app session existed).
     """
-    from .ui import dump_tree, parse_nodes, hay, find_text
+    from .ui import dump_tree, parse_nodes, hay, find_text, sig, wait_change_fast, wait_stable
     dev.shell("am start -W -n com.instagram.android/.activity.MainTabActivity", timeout=60)
-    time.sleep(5)
+    wait_stable(dev, timeout=6.0, quiet=0.4)          # was a blind 5 s
     # profile tab -> menu
     for _ in range(3):
         ns = parse_nodes(dump_tree(dev))
         n = find_text(ns, ["profile"])
         if n:
-            dev.tap(int(n["cx"]), int(n["cy"])); time.sleep(3); break
-        time.sleep(2)
+            s0 = sig(dev)
+            dev.tap(int(n["cx"]), int(n["cy"]))
+            wait_change_fast(dev, s0, timeout=6.0)
+            wait_stable(dev, timeout=3.0, quiet=0.25)
+            break
+        time.sleep(0.4)
     ns = parse_nodes(dump_tree(dev))
     n = find_text(ns, ["menu", "settings and activity"])
     if n:
-        dev.tap(int(n["cx"]), int(n["cy"])); time.sleep(3)
+        s0 = sig(dev)
+        dev.tap(int(n["cx"]), int(n["cy"]))
+        wait_change_fast(dev, s0, timeout=6.0)
+        wait_stable(dev, timeout=3.0, quiet=0.25)
     # scroll to the bottom for Log out
     logout = None
     for _ in range(8):
@@ -187,22 +248,35 @@ def logout_app(dev: Device, log: Callable[[str], None] = print) -> bool:
                        and (str(x["text"]) + " " + str(x["desc"])).strip().lower() in ("log out", "logout")), None)
         if logout:
             break
-        dev.swipe(540, 2000, 540, 900, 400); time.sleep(1.5)
+        s0 = sig(dev)
+        dev.swipe(540, 2000, 540, 900, 400)
+        wait_change_fast(dev, s0, timeout=4.0)
     if not logout:
         log("logout: 'Log out' not found")
         return False
-    dev.tap(int(logout["cx"]), int(logout["cy"])); time.sleep(3)
+    s0 = sig(dev)
+    dev.tap(int(logout["cx"]), int(logout["cy"]))
+    wait_change_fast(dev, s0, timeout=6.0)
+    wait_stable(dev, timeout=3.0, quiet=0.25)
     ns = parse_nodes(dump_tree(dev))
     confirm = next((x for x in ns if x["click"]
                     and (str(x["text"]) + " " + str(x["desc"])).strip().lower() in ("log out", "logout")), None)
     if confirm:
-        dev.tap(int(confirm["cx"]), int(confirm["cy"])); time.sleep(4)
+        s0 = sig(dev)
+        dev.tap(int(confirm["cx"]), int(confirm["cy"]))
+        wait_change_fast(dev, s0, timeout=8.0)
+        wait_stable(dev, timeout=4.0, quiet=0.3)
     ns = parse_nodes(dump_tree(dev))
     nn = find_text(ns, ["not now"])
     if nn:
-        dev.tap(int(nn["cx"]), int(nn["cy"])); time.sleep(3)
+        s0 = sig(dev)
+        dev.tap(int(nn["cx"]), int(nn["cy"]))
+        wait_change_fast(dev, s0, timeout=6.0)
     state = hay(parse_nodes(dump_tree(dev)))
-    ok = ("username" in state or "log in" in state)
+    # Logged out = login form OR the account switcher ("Continue" + "Use
+    # another profile": session ended, chip remains — learned 2026-10-28).
+    ok = ("username" in state or "log in" in state
+          or ("continue" in state and "use another profile" in state))
     log(f"logout: {'done' if ok else 'unclear'}")
     return ok
 
@@ -273,15 +347,29 @@ def _click_label(cdp: Cdp, label: str, by_text: bool = False, timeout: int = 6) 
 
 def fetch_email_code(email: str, keyword: str = "verify", timeout: int = 180,
                      log: Callable[[str], None] = print) -> Optional[str]:
-    """Poll the account's own mailbox (grabmail API) for a 6-digit code."""
-    try:
-        from core import grabmail_api as gm
-    except Exception as exc:  # noqa: BLE001
-        log(f"mail: grabmail api unavailable ({exc})")
-        return None
+    """Poll the account's own mailbox for a 6-digit code.
+
+    priyo.email FIRST (Meta-list accounts live there), grabmail as the
+    fallback. Learned 2026-10-28: the Sora account's "Verify your profile"
+    mail sat in its priyo inbox while the grabmail-only reader saw nothing.
+    """
     end = time.time() + timeout
     seen = set()
     while time.time() < end:
+        try:
+            from core import priyo_api as _priyo
+            c = _priyo.code_in(_priyo.list_messages(email) or [])
+            if c:
+                log(f"mail: priyo code {c}")
+                return c
+        except Exception:
+            pass
+        try:
+            from core import grabmail_api as gm
+        except Exception as exc:  # noqa: BLE001
+            log(f"mail: grabmail api unavailable ({exc})")
+            time.sleep(5)
+            continue
         try:
             msgs = gm.list_messages(email) or []
         except Exception:
@@ -340,6 +428,12 @@ def run_login_only(dev: Device, email: str, password: str,
         _trusted_click(cdp, box)
         log("browser-login: clicked Log in on the landing page")
         time.sleep(6)
+    else:
+        # Learned 2026-10-28: the landing renders "Log in" as a text link
+        # (no href), so the selector above misses — click by visible text.
+        if _click_label(cdp, "log in", by_text=True):
+            log("browser-login: clicked Log in (text link) on the landing page")
+            time.sleep(6)
 
     ready = False
     for _ in range(25):
@@ -373,7 +467,33 @@ def run_login_only(dev: Device, email: str, password: str,
         log(f"  login click sent={clicked}")
         if not clicked:
             raise EmuError("login button not found")
-        time.sleep(6)
+        # Learned 2026-10-28: the touch-tap sometimes doesn't navigate (form
+        # keeps its values, no error, no navigation). Re-verify and resubmit:
+        # re-click up to 3x, then an Enter key inside the password field.
+        submitted = False
+        for attempt in range(4):
+            time.sleep(8)
+            try:
+                still_form = bool(cdp.eval('!!document.querySelector(\'input[name="username"]\')'))
+            except EmuError:
+                submitted = True           # target gone = navigation happened
+                break
+            if not still_form:
+                submitted = True
+                break
+            log(f"  still on login form (attempt {attempt + 1}) — resubmitting")
+            if attempt < 2:
+                _click_label(cdp, "log in")
+            else:
+                try:
+                    cdp.eval("(function(){var e=document.querySelector('input[name=\"password\"]');if(e){e.focus();}})()")
+                    cdp.call("Input.dispatchKeyEvent",
+                             {"type": "rawKeyDown", "windowsVirtualKeyCode": 13, "key": "Enter"})
+                    cdp.call("Input.dispatchKeyEvent",
+                             {"type": "keyUp", "windowsVirtualKeyCode": 13, "key": "Enter"})
+                except Exception:
+                    pass
+        time.sleep(2)
         # The submit navigates; the old target is gone. Reconnect so the outcome
         # loop reads the NEW page instead of timing out on a dead socket.
         try:

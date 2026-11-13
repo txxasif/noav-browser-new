@@ -75,6 +75,10 @@ class LifecycleMixin:
         if not self.ensure_meta_verified():       # reCAPTCHA audio + selfie
             raise RuntimeError("Meta account verification not confirmed — aborting before Instagram to prevent phone wall")
         if meta_only:
+            if os.environ.get("META_ADD_NUMBER") == "1":
+                self._add_number_step()                  # same session, no second login / second OTP pass
+            if os.environ.get("META_HORIZON") == "1":
+                self._horizon_step()
             self.save_ai_result(status="MetaCreated", target=tgt)
             return self.last_record_id
         self.ig_login()
@@ -427,6 +431,84 @@ class LifecycleMixin:
 
         self.save_ai_result(status="Submitted" if self.tg_submitted else "Verified")
 
+    def _add_number_step(self) -> dict:
+        """Dashboard switch "Add number" (META_ADD_NUMBER=1): right after human verification passed, in THIS
+        browser session, add a Zenex number to the account (Account Center -> 2FA -> SMS), type the SMS code
+        and let ``save_ai_result`` flag the account "number connected". Shared code with OTP Lab (phone_otp.py).
+
+        Never raises: a failed number must not lose the Meta account that was just created."""
+        info: dict = {"status": "skipped"}
+        try:
+            import phone_otp as P
+            from emu.zenex import Zenex
+            key = os.environ.get("ZENEX_KEY", "")
+            ranges = [r.strip() for r in os.environ.get("META_NUMBER_RANGES", "").split(",") if r.strip()]
+            if not key or not ranges:
+                self.log('[📱] Add number is ON but there is no Zenex key / no range selected — skipped.')
+                self._phone = info
+                return info
+            slot = getattr(self.w, "slot_id", 1)
+            P.set_logger(lambda _slot, msg: self.log(f'[📱] {msg}'), thread_local=True)
+            run_dir = os.path.join(AI_DIR, "artifacts", "meta_number", str(int(time.time())))
+            os.makedirs(run_dir, exist_ok=True)
+            page = self.page
+            self.log(f'[📱] Adding a number ({len(ranges)} range(s)) in this session…')
+            P.goto(page, P.TWOFA_URL)
+            time.sleep(3)
+            if P.resolve_saved_chooser(page, getattr(self, "email", "") or "", slot):    # session showed the saved-account chooser
+                time.sleep(4)
+                if "accountscenter" not in (page.url or ""):
+                    P.goto(page, P.TWOFA_URL)
+                    time.sleep(3)
+            info = P.add_number_flow(
+                page, Zenex(key), ranges, slot, run_dir,
+                counter=self._number_counter(),
+                strip_cc=os.environ.get("META_NUMBER_STRIP_CC", ""),
+                max_resend=int(os.environ.get("META_NUMBER_MAX_RESEND", "20") or 20),
+                timeout=int(os.environ.get("META_NUMBER_TIMEOUT", "240") or 240),
+                on_human_check=self._solve_human_here)
+            if info.get("status") == "connected":
+                self.log(f'<font color="#22d3ee"><b>[📱] Number {info.get("number")} connected to this account.</b></font>')
+            else:
+                self.log(f'[📱] Number step ended: {info.get("status")} {info.get("note", "")}'.rstrip())
+        except Exception as exc:  # noqa: BLE001
+            info = {"status": "error", "note": str(exc)[:160]}
+            self.log(f'[📱] Add number failed ({str(exc)[:120]}) — saving the account without a number.')
+        self._phone = info
+        return info
+
+    def _horizon_step(self) -> dict:
+        """Dashboard switch "Connect Meta Horizon" (META_HORIZON=1): in THIS session, finish the horizon.meta.com
+        onboarding (profile, Private, starter avatar). Never raises: a failed step must not lose the account."""
+        from core.horizon import connect_horizon
+        self.log('[🌌] Connecting Meta Horizon…')
+        info = connect_horizon(self.page, getattr(self, "name", "") or "", log=self.log)
+        if info.get("status") == "connected":
+            self.log(f'<font color="#22d3ee"><b>[🌌] Meta Horizon connected (@{info.get("username")}).</b></font>')
+        else:
+            self.log(f'[🌌] Horizon step failed: {info.get("note", "")}')
+        self._horizon = info
+        return info
+
+    def _solve_human_here(self, page) -> bool:
+        """A "Confirm you're human" page met on the way to the phone dialog: solve it with the Meta Creator's own
+        checkpoint stack (Continue -> reCAPTCHA via the Visual-AI extension -> selfie), not a second solver."""
+        try:
+            self._dismiss_cookie_choice(page)
+            self._try_click(page, "Continue", timeout=6000)
+            self._poll_checkpoint_settled(page, timeout=6)
+            self._meta_selfie_checkpoint(page, timeout=240)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f'[📱] human check handling error: {str(exc)[:100]}')
+        return not self._has_human_check(page)
+
+    @staticmethod
+    def _number_counter() -> list:
+        """One round-robin counter shared by every slot, so parallel accounts spread over the selected ranges."""
+        if not hasattr(LifecycleMixin, "_number_rr"):
+            LifecycleMixin._number_rr = [0]
+        return LifecycleMixin._number_rr
+
     def save_ai_result(self, status: str = "Created", target: Optional[str] = None):
         """Export session, update SQLite/JSON store, CSV, accounts.txt and cookies."""
         created = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -435,6 +517,20 @@ class LifecycleMixin:
         rec_id = getattr(self, "last_record_id", None) or f"ai_{int(time.time() * 1000)}_{getattr(self.w, 'slot_id', 1)}"
         self.last_record_id = rec_id
         session_file = ""
+        if is_meta_only:
+            # Meta account: keep the whole signed-in state (cookies + localStorage) so the session can be reopened later.
+            session_file = os.path.join(SESSIONS_DIR, f"{rec_id}_meta.json")
+            try:
+                os.makedirs(SESSIONS_DIR, exist_ok=True)
+                if hasattr(self, "w") and getattr(self.w, "context", None):
+                    with open(session_file, "w", encoding="utf-8") as _fh:
+                        json.dump(self.w.context.storage_state(), _fh)
+                    self.log(f'[💾] Saved Meta session storage state: {os.path.basename(session_file)}')
+                else:
+                    session_file = ""
+            except Exception as exc:
+                self.log(f'[⚠️] Meta session not saved: {exc}')
+                session_file = ""
         if not is_meta_only:
             session_file = os.path.join(SESSIONS_DIR, f"{rec_id}.json")
             try:
@@ -472,13 +568,23 @@ class LifecycleMixin:
                                **({"tmailor_current": sess["tmailor_current"]} if sess.get("tmailor_current") else {}))
         # grabmail.io has no token: the address IS the session, and it stays readable for
         # 5 days (a premium address also needs the key, which is read from settings at read time).
+        if getattr(self, "mail_provider", "") == "priyo" and getattr(self, "email", ""):
+            mail_tokens = dict(mail_tokens or {}, priyo_email=self.email)
         if getattr(self, "mail_provider", "") == "grabmail" and getattr(self, "email", ""):
             mail_tokens = dict(mail_tokens or {}, grabmail_email=self.email,
                                grabmail_public="" if getattr(self, "_grabmail_premium", False) else "1")
 
-        # Extract cookies before saving (only for Instagram accounts; Meta Creator does not store cookies)
+        # Extract cookies before saving. Meta accounts keep their Meta/Facebook cookies; IG accounts the Instagram ones.
         cookies_list = []
         cookie_str = ""
+        if is_meta_only:
+            try:
+                if hasattr(self, "w") and getattr(self.w, "context", None):
+                    cookies_list = [c for c in self.w.context.cookies()
+                                    if any(d in (c.get("domain") or "").lower() for d in ("meta.com", "meta.ai", "facebook.com", "instagram.com"))]
+                    cookie_str = "; ".join(f"{c['name']}={c['value']}" for c in cookies_list if c.get("name") and c.get("value") is not None)
+            except Exception:
+                pass
         if not is_meta_only:
             try:
                 if hasattr(self, "w") and getattr(self.w, "context", None):
@@ -542,6 +648,18 @@ class LifecycleMixin:
                 # would announce an account_created that was never stored.
                 self.last_record_id = None
                 raise RuntimeError(f"Follow incomplete ({rec['followed']}/5) — account not added to the IG list")
+
+        # number flags (Add number switch): the Meta list shows "number connected" from these
+        _ph = getattr(self, "_phone", None) or {}
+        if _ph.get("status") == "connected":
+            rec.update(phone_connected=True, phone_number=_ph.get("number", ""), phone_range=_ph.get("range", ""),
+                       phone_connected_at=int(time.time()))
+        elif _ph.get("status") and _ph.get("status") != "skipped":
+            rec["phone_status"] = _ph["status"]
+
+        _hz = getattr(self, "_horizon", None) or {}
+        if _hz.get("status") == "connected":
+            rec.update(horizon_connected=True, horizon_username=_hz.get("username", ""))
 
         # 1. JSON & SQLite (dashboard) — thread-safe store insert
         try:

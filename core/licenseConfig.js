@@ -60,6 +60,8 @@ kQIDAQAB
 `,
     // Dev override (META_DEV_MODE/SKIP_LICENSE env) is disabled in shipped
     // builds. Set true locally only for development.
-    allowDevOverride: false,
+    // Source checkout only (a .git dir at the root) — shipped builds have none, so this is never on there.
+    // On by default in a checkout; set META_DEV_MODE=0 to exercise the real license.
+    allowDevOverride: require('fs').existsSync(path.join(ROOT_DIR, '.git')),
   }
 };

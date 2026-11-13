@@ -47,7 +47,12 @@ class Zenex:
         r = requests.get(f"{BASE}/v1/numsuccess/info", headers=self.h, timeout=self.timeout)
         rows = ((r.json() or {}).get("data") or {}).get("otps") or []
         want = re.sub(r"\D", "", full_number)
-        return [x for x in rows if re.sub(r"\D", "", str(x.get("number", ""))) == want]
+        # same rule as the OTP Ultra X watcher: '+' stripped, and a match when EITHER digit string contains the
+        # other — the feed may list the number with or without the country code
+        def same(row_number: str) -> bool:
+            got = re.sub(r"\D", "", str(row_number))
+            return len(got) >= 6 and len(want) >= 6 and (want in got or got in want)
+        return [x for x in rows if same(x.get("number", ""))]
 
     def wait_code(self, full_number: str, timeout_s: int = 120, skip: int = 0) -> str:
         """First 5-8 digit code in a message for this number (``skip`` = messages already used)."""
@@ -61,5 +66,5 @@ class Zenex:
                 c = re.findall(r"\b(\d{5,8})\b", str(m.get("otp", "")))
                 if c:
                     return c[0]
-            time.sleep(4.0)                       # the docs suggest 3-5 s polling
+            time.sleep(1.5)                       # docs suggest 3-5 s; 1.5 s halves the OTP wait
         return ""

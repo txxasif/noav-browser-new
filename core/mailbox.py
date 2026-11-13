@@ -81,6 +81,7 @@ class MailboxMixin:
         self.email = None
         self._mailfish_api = False
         self._grabmail_api = False
+        self._priyo_api = False
         self._mail_session = {}
 
     def _open_mail_provider(self):
@@ -122,6 +123,19 @@ class MailboxMixin:
             self._grabmail_seen = set()
             kind = "premium" if self._grabmail_premium else "public"
             self.log(f'[📧] grabmail.io inbox ({kind}): {email}')
+            return email
+        if str(provider).lower() in ("priyo", "priyo_email", "priyo.email"):
+            # HTTP inbox (Livewire, no browser tab). The address is public, so it is the whole session.
+            self.mail_provider = "priyo"
+            from core import priyo_api
+            email = priyo_api.create_inbox()
+            if not email:
+                raise RuntimeError("could not open a priyo.email inbox")
+            self.email = email
+            self.mail = None
+            self._priyo_api = True
+            self._priyo_seen = set()
+            self.log(f'[📧] priyo.email inbox: {email}')
             return email
         if str(provider).lower() in ("tmailor", "tmailor_com"):
             # Browser tab. Session = currentEmail (address + accesstoken), saved as tmailor_current
@@ -174,6 +188,8 @@ class MailboxMixin:
                 fresh["mailfish_api"] = True
         # grabmail.io: no token to keep — the address is the whole session. The 2FA reader
         # only needs it plus the provider key, so persist the address (+ public/premium hint).
+        if provider == "priyo" and getattr(self, "email", ""):
+            fresh = {"priyo_email": self.email}
         if provider == "grabmail" and getattr(self, "email", ""):
             fresh = {"grabmail_email": self.email,
                      "grabmail_public": "" if getattr(self, "_grabmail_premium", False) else "1"}
@@ -228,6 +244,14 @@ class MailboxMixin:
                 self._grabmail_api = True
                 self._grabmail_premium = not grabmail_api.is_public(email)
                 self._grabmail_seen = set()
+            return email or None
+        if str(provider).lower() in ("priyo", "priyo_email", "priyo.email"):
+            from core import priyo_api
+            email = priyo_api.create_inbox()
+            if email:
+                self.email = email
+                self._priyo_api = True
+                self._priyo_seen = set()
             return email or None
         return super().new_mailtd_address(timeout=timeout)
 
@@ -307,6 +331,18 @@ class MailboxMixin:
                     self, self.email, keyword=keyword, timeout=timeout,
                     seen=getattr(self, "_grabmail_seen", None),
                     subject_hint=subject_hint, prefer_len=prefer_len)
+            return None
+        if str(provider).lower() in ("priyo", "priyo_email", "priyo.email"):
+            if getattr(self, "email", ""):
+                from core import priyo_api
+                seen = getattr(self, "_priyo_seen", None)
+                if seen is None:
+                    seen = self._priyo_seen = set()
+                code = priyo_api.wait_code(self.email, timeout, exclude=seen)
+                if code:
+                    seen.add(code)
+                    self.log(f'[📧] fresh {keyword} code (priyo): {code}')
+                return code or None
             return None
         if str(provider).lower() in ("tmailor", "tmailor_com"):
             return super().fetch_code_tmailor(keyword, timeout=timeout,

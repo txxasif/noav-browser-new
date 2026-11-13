@@ -430,6 +430,7 @@ def main(argv) -> int:
     p_clear.add_argument("--kind", default="ig", choices=["ig", "meta"])
     p_purge = sub.add_parser("purge-damaged", help="delete only damaged rows in one list (meta|ig)")
     p_purge.add_argument("--kind", default="ig", choices=["ig", "meta"])
+    sub.add_parser("purge-numbered", help="delete only Meta-list accounts that have a number connected")
     p_dead = sub.add_parser("mark-dead", help="flag saved rows Failed by username")
     p_dead.add_argument("--usernames-json", default="[]")
     args = ap.parse_args(argv)
@@ -453,6 +454,8 @@ def main(argv) -> int:
     elif args.cmd == "purge-damaged":
         summary = {"ok": True, "kind": args.kind,
                    "removed": store.purge_damaged(args.kind)}
+    elif args.cmd == "purge-numbered":
+        summary = {"ok": True, "removed": store.purge_with_number()}
     else:
         summary = do_import(args.file, bool(args.exclude_damaged), bool(args.skip_existing),
                             limit=args.limit, order=args.order)

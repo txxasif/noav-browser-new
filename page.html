@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Temp Mail API Viewer | MailCode</title>
+<meta name="description" content="Read your private mail API link: messages, verification codes and the full email exactly as received.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://email.yamin.bd/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://email.yamin.bd/">
+<meta property="og:title" content="Temp Mail API Viewer | MailCode">
+<meta property="og:description" content="Private email code API and viewer.">
+<meta property="og:site_name" content="MailCode">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="favicon.ico" type="image/x-icon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<link rel="stylesheet" href="assets/mailcode.css?v=2">
+<script src="assets/inbox-theme.js?v=2"></script>
+<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+<script src="assets/inbox.js?v=15" defer></script>
+<script type="application/json" id="mc-config">{"domains":["2ndgmail.com","gshopt.com","liseller.net","llsz.xyz","nitcy.site","tplink.info","yamin.bd"],"key":"3f258b3b4d43cb01d604d5dd56225d2c"}</script>
+</head>
+<body>
+<main class="app-container">
+
+  <header class="app-header">
+    <a class="brand" href="./">
+      <span class="brand-icon"><i class="fa-solid fa-envelope"></i></span>
+      <span class="brand-name">Mail<span>Code</span></span>
+    </a>
+    <nav class="header-actions">
+      <span class="pill pill-live" id="live-pill"><i class="fa-solid fa-circle"></i><span id="live-text">Live</span></span>
+      <a class="pill" href="?action=docs" title="API docs"><i class="fa-solid fa-book icon-brand"></i><span class="hide-sm">API Docs</span></a>
+      <button class="pill" type="button" id="btn-history" title="Saved links" aria-label="Saved links"><i class="fa-solid fa-clock-rotate-left icon-brand"></i></button>
+      <button class="theme-btn" type="button" id="btn-theme" title="Toggle theme" aria-label="Toggle dark/light mode"><i class="fa-solid fa-moon" id="theme-icon"></i></button>
+    </nav>
+  </header>
+
+  <nav class="tools-row" aria-label="Yamin tools">
+    <a class="tool-btn" href="https://code.yamin.bd/"><i class="fa-solid fa-key"></i><span>Get Code</span></a>
+    <a class="tool-btn active" href="https://email.yamin.bd/"><i class="fa-solid fa-inbox"></i><span>Temp Mail</span></a>
+    <a class="tool-btn" href="https://live.yamin.bd/"><i class="fa-brands fa-facebook"></i><span>FB Live</span></a>
+  </nav>
+
+  <section class="card" id="input-section">
+    <div class="section-label"><i class="fa-solid fa-link icon-brand"></i> Private API URL</div>
+    <form id="api-open-form" autocomplete="off">
+      <div class="dash-block-panel">
+        <input id="api-link-input" class="form-input" type="text" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Private API URL" placeholder="https://email.yamin.bd/getcode/…">
+      </div>
+      <button class="btn btn-primary" id="btn-open-link" type="button"><i class="fa-solid fa-bolt"></i><span>Open Mail</span></button>
+    </form>
+    <p id="refresh-status" class="status-line" role="status" aria-live="polite">Paste an existing private API URL to read mail.</p>
+
+    <aside class="instruction-card" id="reader-guide">
+      <h4><i class="fa-solid fa-circle-info icon-brand"></i> How to use</h4>
+      <ul>
+        <li><i class="fa-solid fa-circle"></i><span>Create a link with <strong>POST ?action=createCodeLink</strong> and your app credential. See the <a href="?action=docs#private-mail-api">API docs</a>.</span></li>
+        <li><i class="fa-solid fa-circle"></i><span>Paste the <strong>/getcode/…</strong> URL above. It opens that mailbox read-only.</span></li>
+        <li><i class="fa-solid fa-circle"></i><span>New mail syncs every 15 seconds. Open any email to see it exactly as it was received.</span></li>
+        <li><i class="fa-solid fa-circle"></i><span>Supports <strong>@2ndgmail.com</strong>, <strong>@gshopt.com</strong>, <strong>@liseller.net</strong>, <strong>@llsz.xyz</strong>, <strong>@nitcy.site</strong>, <strong>@tplink.info</strong>, <strong>@yamin.bd</strong>. Links expire 72 hours after creation (or 8 days with <strong>lifetime=8d</strong>); keep yours private.</span></li>
+      </ul>
+    </aside>
+  </section>
+
+  <section class="card" id="results-section" hidden>
+    <div class="results-account-bar"><i class="fa-solid fa-at"></i><span>Account: <strong id="api-account" class="welcome-name">No mailbox loaded</strong></span></div>
+    <input id="api-email" type="hidden"><input id="api-url" type="hidden">
+    <header class="results-top-bar">
+      <article class="otp-compact">
+        <span class="label">Latest Code</span>
+        <div id="latest-code-display" hidden><span id="latest-code-value" class="sr-only"></span><div id="latest-code-tiles" class="code-tiles" aria-hidden="true"></div></div>
+        <div id="no-code-label" class="code-tiles" aria-label="No code detected"><span class="code-tile dash">-</span><span class="code-tile dash">-</span><span class="code-tile dash">-</span><span class="code-tile dash">-</span><span class="code-tile dash">-</span><span class="code-tile dash">-</span></div>
+      </article>
+      <nav class="action-group">
+        <button class="btn btn-action btn-outline" id="latest-code-copy" type="button" disabled><i class="fa-solid fa-copy"></i><span>Copy</span></button>
+        <button class="btn btn-action btn-ghost" id="btn-refresh" type="button"><i class="fa-solid fa-rotate-right"></i><span>Sync</span></button>
+        <button class="btn btn-action btn-ghost btn-danger" id="btn-clear" type="button"><i class="fa-solid fa-trash-can"></i><span>Clear</span></button>
+      </nav>
+    </header>
+    <p id="message-count" class="list-count" aria-live="polite"></p>
+    <section id="message-list"></section>
+    <button class="btn btn-action btn-outline btn-more" id="btn-load-more" type="button" hidden><i class="fa-solid fa-angles-down"></i><span>Load more messages</span></button>
+  </section>
+
+  <footer class="foot">Private links work like passwords. Never share them publicly.</footer>
+</main>
+
+<div class="modal-overlay" id="message-preview" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="message-subject" hidden>
+  <article class="modal-container">
+    <header class="modal-header">
+      <div class="modal-title">
+        <h3><i class="fa-solid fa-envelope-open-text icon-brand"></i><span id="message-subject"></span></h3>
+        <p id="message-from"></p>
+      </div>
+      <button class="btn-close" id="btn-close-preview" type="button" aria-label="Close email"><i class="fa-solid fa-xmark"></i></button>
+    </header>
+    <nav class="modal-tabs" role="tablist" aria-label="Email view">
+      <button class="preview-tab is-active" id="tab-html" type="button" role="tab" aria-selected="true">HTML</button>
+      <button class="preview-tab" id="tab-text" type="button" role="tab" aria-selected="false">Text</button>
+      <button class="preview-tab" id="tab-source" type="button" role="tab" aria-selected="false">HTML source</button>
+      <button class="preview-btn" id="btn-images" type="button" aria-pressed="true" title="Load or block remote images"><i class="fa-regular fa-image"></i><span id="btn-images-text">Images on</span></button>
+    </nav>
+    <p class="preview-note" id="message-note"></p>
+    <section class="modal-body">
+      <iframe id="message-html" class="modal-iframe" title="Email body" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
+      <pre id="message-text" class="preview-pre" hidden></pre>
+      <pre id="message-source" class="preview-pre preview-source" hidden></pre>
+    </section>
+  </article>
+</div>
+
+<div class="toast-msg" id="toast" role="status" aria-live="polite"><i class="fa-solid fa-circle-check"></i><span id="toast-text"></span></div>
+</body>
+</html>

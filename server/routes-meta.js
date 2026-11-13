@@ -147,12 +147,26 @@ function buildXlsx(rows, zlibMod) {
 /** Nova Browser Meta APIs (/api/meta-insta/*) + TG Classic start runs here. */
 module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
   const { fs, path, zlib, spawn, execSync, ROOT_DIR, ACCOUNTS_JSON, ACCOUNTS_CSV, ACCOUNTS_TXT, PYTHON_BIN, licenseMgr, slot, reapDeadEngine, broadcastEvent, consumeWorkerLine, sendJson, loadAccounts, getAccounts, storeDbExists, runPython, runPythonJson, syncFilesFromStore, cookieFileFor, readSettings, writeSettings, storedGlobalPassword, killProcessGroup, sseClients, recentLogs, resetWorkerBuffer, feedWorkerStdout, flushWorkerBuffer, backupUserData } = ctx;
-  // NordVPN rotation is a dev-tree feature: the Windows build writes nord_rotate:false to build_mode.json.
-  function nordRotateAllowed() {
+  // NordVPN/ProtonVPN rotation is a dev-tree feature: the Windows build writes
+  // nord_rotate:false and proton_rotate:false to build_mode.json.
+  function rotateAllowed(key) {
     try {
       const f = path.join(ROOT_DIR, 'build_mode.json');
-      if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8')).nord_rotate !== false;
+      if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'))[key] !== false;
     } catch (e) {}
+    return true;
+  }
+  const nordRotateAllowed = () => rotateAllowed('nord_rotate');
+  const protonRotateAllowed = () => rotateAllowed('proton_rotate');
+
+  // GET /api/vpn/countries?provider=nord|proton — usable rotate pool per country.
+  // Proton's pool is a list of logical servers read from its CLI cache, so the UI can
+  // say "NordVPN has no Togo server" before a run instead of failing 60s in.
+  if (pathname === '/api/vpn/countries' && req.method === 'GET') {
+    const asked = String(urlObj.searchParams.get('provider') || '').toLowerCase() === 'proton' ? 'proton' : 'nord';
+    runPythonJson(PYTHON_BIN, ROOT_DIR, 'core/vpn_rotate.py', ['--countries', '--provider', asked], 20000)
+      .then(out => sendJson(req, res, Object.assign({ status: out && out.ok === false ? 'ERROR' : 'SUCCESS' }, out)))
+      .catch(err => sendJson(req, res, { status: 'ERROR', error: String((err && err.message) || err) }));
     return true;
   }
 
@@ -202,7 +216,17 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
   if ((pathname === '/api/meta-insta/accounts' || pathname === '/api/accounts') && req.method === 'GET') {
     (async () => {
       const allAccounts = await loadAccounts();
-      const accounts = allAccounts.filter(a => (a.target || '') !== 'telegram');
+      // v4 (web number signup) rows live on their own page (#/igv4) — keep them out of
+      // the IG Creator pool list unless the caller explicitly asks (include=igv4|all).
+      const include = String((urlObj.searchParams.get('include') || '')).toLowerCase();
+      const keepV4 = include === 'igv4' || include === 'all';
+      const accounts = allAccounts.filter(a => {
+        if ((a.target || '') === 'telegram') return false;
+        const isV4 = a.source === 'igv4' || (() => {
+          try { const ex = typeof a.extra === 'string' ? JSON.parse(a.extra || '{}') : (a.extra || {}); return !!ex.igv4 || ex.source === 'igv4'; } catch (e) { return false; }
+        })();
+        return isV4 ? keepV4 : true;
+      });
       sendJson(req, res, {
         status: 'SUCCESS',
         accounts: accounts
@@ -497,6 +521,7 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
         : (rawMail === 'mailcf' || rawMail === 'cloudflare' || rawMail === 'cf') ? 'mailcf'
         : (rawMail === 'mailtd' || rawMail === 'mail.td' || rawMail === 'td') ? 'mailtd'
         : (rawMail === 'grabmail' || rawMail === 'grabmail.io' || rawMail === 'grab') ? 'grabmail'
+        : (rawMail === 'priyo' || rawMail === 'priyo.email' || rawMail === 'priyo_email') ? 'priyo'
         : (rawMail === 'tmailor' || rawMail === 'tmailor.com') ? 'tmailor'
         : 'mailfish';
       const captcha = opts.captcha_mode || opts.captcha || 'extension';
@@ -518,6 +543,44 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
       const newPassword = String(opts.new_password || storedGlobalPassword() || '').trim().slice(0, 128);
       // Optional fixed username (workspace field). Also env-only.
       const newUsername = String(opts.new_username || '').trim().slice(0, 64);
+      // "Add number" switch: after human verification, in the SAME browser session, add a Zenex number to the
+      // account and enter the SMS code (phone_otp.py); the saved account is flagged "number connected".
+      // Meta-only creator. Key = the one saved from the IG Creator v2 / OTP Lab page (never sent to the browser).
+      const addNumber = opts.add_number === true && workerMode === 'meta-only';
+      const numberRanges = (Array.isArray(opts.number_ranges) ? opts.number_ranges : [])
+        .map(r => String(r).trim().toUpperCase()).filter(r => /^\d{4,}X*$/.test(r)).slice(0, 80);
+      let zenexKey = '';
+      try { zenexKey = String(JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'data', 'igv2_zenex.json'), 'utf8')).key || ''); } catch (e) {}
+      if (addNumber && (!zenexKey || !numberRanges.length)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          status: 'ERROR',
+          error: !zenexKey ? 'Add number needs a Zenex key (save it on the OTP Lab page first).'
+                           : 'Add number needs at least one range (pick them on the OTP Lab Ranges tab).'
+        }));
+        releaseStart();
+        return;
+      }
+      const numberStripCc = String(opts.number_strip_cc || '').replace(/\D/g, '').slice(0, 4);
+      const numberTimeout = Math.max(30, Math.min(900, parseInt(opts.number_timeout, 10) || 240));
+      const numberMaxResend = Math.max(0, Math.min(60, parseInt(opts.number_max_resend, 10) || 20));
+
+      // VPN rotate: one provider at a time — both CLIs own the same system-wide tunnel.
+      const wantNord = opts.nord_rotate === true && nordRotateAllowed();
+      const wantProton = opts.proton_rotate === true && protonRotateAllowed();
+      if (wantNord && wantProton) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          status: 'ERROR',
+          error: 'Pick one VPN rotate provider: NordVPN and ProtonVPN share the system tunnel.'
+        }));
+        releaseStart();
+        return;
+      }
+      // Country lock from the Add-number ranges (TG -> only Togolese exit IPs).
+      const vpnCountries = String(opts.vpn_country || '').toUpperCase().split(',')
+        .map(c => c.trim()).filter(c => /^[A-Z]{2}$/.test(c)).slice(0, 8);
+      const vpnCountry = Array.from(new Set(vpnCountries)).join(',');
 
       currentSlot.config = { concurrency, headless, target, delay, mail, captcha, mode, start_stagger_ms: startStaggerMs, twofa, follow, follow_mode: followMode, meta_flow: metaFlow };
 
@@ -533,7 +596,9 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
       if (headless) args.push('--headless');
       if (twofa) args.push('--twofa');
       if (startStaggerMs !== null) args.push('--start-stagger-ms', String(startStaggerMs));
-      if (opts.nord_rotate === true && nordRotateAllowed()) args.push('--nord-rotate');
+      if (wantNord) args.push('--nord-rotate');
+      else if (wantProton) args.push('--proton-rotate');
+      if ((wantNord || wantProton) && vpnCountry) args.push('--vpn-country', vpnCountry);
 
       console.log(`[MetaCreator] Starting ${targetSlot} worker loop: ${PYTHON_BIN} ${args.join(' ')}`);
 
@@ -564,7 +629,12 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
             INSTA_API_AVATAR: sw(opts.api_avatar),
             INSTA_API_POST: sw(opts.api_post),
             ...(newPassword ? { META_NEW_PASSWORD: newPassword } : {}),
-            ...(newUsername ? { META_NEW_USERNAME: newUsername } : {})
+            ...(newUsername ? { META_NEW_USERNAME: newUsername } : {}),
+            ...(opts.horizon === true && workerMode === 'meta-only' ? { META_HORIZON: '1' } : {}),
+            ...(addNumber ? {
+              META_ADD_NUMBER: '1', ZENEX_KEY: zenexKey, META_NUMBER_RANGES: numberRanges.join(','),
+              META_NUMBER_STRIP_CC: numberStripCc, META_NUMBER_MAX_RESEND: String(numberMaxResend), META_NUMBER_TIMEOUT: String(numberTimeout)
+            } : {})
           })
         });
       } catch (spawnErr) {
@@ -762,6 +832,24 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
       }
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'ERROR', error: 'Account database not found.' }));
+    });
+    return true;
+  }
+  // 6b2. POST /api/meta-insta/purge-numbered {confirm:'CLEAR'} — deletes only Meta-list rows that have a number connected.
+  if (pathname === '/api/meta-insta/purge-numbered' && req.method === 'POST') {
+    let pb = '';
+    req.on('data', c => { pb += c; });
+    req.on('end', async () => {
+      let confirm = '';
+      try { confirm = String(JSON.parse(pb || '{}').confirm || ''); } catch (e) {}
+      const send = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+      if (confirm !== 'CLEAR') return send(400, { status: 'ERROR', error: 'Confirmation required: POST {"confirm":"CLEAR"}.' });
+      if (!storeDbExists()) return send(500, { status: 'ERROR', error: 'Account database not found.' });
+      const backupDir = backupUserData('purge-numbered');
+      const r = await runPythonJson(PYTHON_BIN, ROOT_DIR, 'ig_backup.py', ['purge-numbered'], 120000);
+      if (!r || !r.ok) return send(500, { status: 'ERROR', error: 'Could not remove accounts: ' + ((r && r.error) || 'no output') });
+      broadcastEvent({ type: 'accounts_reset' });
+      send(200, { status: 'SUCCESS', removed: r.removed || 0, backup: backupDir || null });
     });
     return true;
   }

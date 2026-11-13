@@ -7,9 +7,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const fleet = require('./fleet');
 
-const PREFIX = 'cm-';
-const LABEL = 'redroid.miner=1';
+const PREFIX = fleet.MINER_PREFIX;
+const LABEL = fleet.MINER_LABEL;
 const PLAIN_IMAGE = 'redroid/redroid:13.0.0-latest';
 const NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,30}$/;
 const DEFAULT_APK_RE = /coinsta/i;
@@ -23,8 +24,13 @@ module.exports = function createMiner(h) {
   const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
 
   async function list() {
-    const out = await run('docker', ['ps', '-a', '--filter', `label=${LABEL}`, '--format', '{{.Names}}']);
-    const names = out.split('\n').filter(Boolean);
+    // by label OR by `cm-` name: a container recreated by another tool (fingerprint/spoof)
+    // loses the label, and the name is the only thing that still says "miner".
+    // `labelled:false` is surfaced so a half-migrated miner is visible instead of
+    // silently drifting into the IG fleet (server/emu/fleet.js).
+    const byLabel = await run('docker', ['ps', '-a', '--filter', `label=${LABEL}`, '--format', '{{.Names}}']);
+    const byName = await run('docker', ['ps', '-a', '--filter', `name=^${PREFIX}`, '--format', '{{.Names}}']);
+    const names = [...new Set((byLabel + '\n' + byName).split('\n').filter(Boolean))];
     if (!names.length) return [];
     const insp = JSON.parse(await run('docker', ['inspect', ...names]));
     const devOut = await run('adb', ['devices']).catch(() => '');
@@ -36,6 +42,7 @@ module.exports = function createMiner(h) {
     } catch {}
     return insp.map(c => {
       const cname = c.Name.replace(/^\//, '');
+      const labels = (c.Config && c.Config.Labels) || {};
       const b = (c.HostConfig.PortBindings['5555/tcp'] || [])[0];
       const port = b ? +b.HostPort : null;
       const serial = port ? `localhost:${port}` : null;
@@ -47,6 +54,8 @@ module.exports = function createMiner(h) {
         display: [dim('width'), dim('height'), dim('dpi')].filter(Boolean).join(' · '),
         stats: stats[cname] || null, task: tasks.get(cname) || null,
         data: (c.Mounts.find(m => m.Destination === '/data') || {}).Source || '',
+        // kept for diagnostics only — the IG fleet is already filtered by both keys
+        labelled: fleet.hasMinerLabel(labels),
       };
     });
   }
@@ -85,7 +94,7 @@ module.exports = function createMiner(h) {
       if (!image) throw new Error(`plain image ${PLAIN_IMAGE} not pulled — run: docker pull ${PLAIN_IMAGE}`);
     }
     const w = num(b.width, 720, 240, 4000), hgt = num(b.height, 1280, 320, 4000), dpi = num(b.dpi, 280, 100, 640);
-    const port = await freePort();
+    const port = await freePort({ start: 5555 });
     const dataDir = path.join(DATA_ROOT, cname);
     fs.mkdirSync(dataDir, { recursive: true });
     const args = ['run', '-itd', '--privileged', '--restart', 'unless-stopped', '--name', cname, '--label', LABEL,

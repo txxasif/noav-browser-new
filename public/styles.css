@@ -2946,3 +2946,123 @@ body.meta-only-mode .sidebar-nav > .nav-section-title:nth-of-type(4) {
 .tgm-empty { text-align: center; color: var(--text-muted); padding: 1.2rem; }
 .tgm-start-card .tgm-chip:hover { transform: translateY(-1px); }
 @media (max-width: 720px) { .tgm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ============================================================================
+   OTP Lab v4 — same table language as the Meta / IG lists, scoped to #view-otp4
+   ============================================================================ */
+#view-otp4 .table-wrap {
+  max-height: 560px; overflow: auto; border: 1px solid var(--border-color);
+  border-radius: 10px; background: var(--bg-card);
+}
+#view-otp4 .metainsta-table thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--bg-header);
+  backdrop-filter: blur(6px);
+}
+#view-otp4 .metainsta-table td .btn-sm {
+  opacity: .45; transition: opacity .15s var(--ease-spring);
+}
+#view-otp4 .metainsta-table tr:hover td .btn-sm { opacity: 1; }
+#view-otp4 .metainsta-table tbody tr:last-child td { border-bottom: 0; }
+#view-otp4 .metainsta-table td { padding: .55rem .55rem; }
+#view-otp4 .metainsta-table td.mono { white-space: nowrap; }
+#view-otp4 .metainsta-table td:nth-child(3) { white-space: normal; min-width: 120px; }
+#view-otp4 .insta-empty-state {
+  display: flex; flex-direction: column; align-items: center; gap: .5rem;
+  padding: 2rem 1rem; color: var(--text-dim); text-align: center;
+}
+/* uniform KPI cards regardless of which helper rendered them */
+#view-otp4 > div[style*="grid-template-columns:repeat(4"] > div {
+  min-height: 96px; display: flex; flex-direction: column; justify-content: center;
+}
+#view-otp4 .creator-check input[type="checkbox"] { accent-color: var(--accent-green); }
+#view-otp4 code.mono {
+  background: var(--bg-input); padding: 1px 5px; border-radius: 4px;
+  font-family: var(--font-mono); font-size: .78rem;
+}
+
+
+/* ============================================================================
+   OTP Lab v2 — same table + card language as Meta / IG creator, scoped
+   ============================================================================ */
+#view-otp2 .table-wrap {
+  max-height: 460px; overflow: auto; border: 1px solid var(--border-color);
+  border-radius: 10px; background: var(--bg-card);
+}
+#view-otp2 .metainsta-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+#view-otp2 .metainsta-table thead th {
+  position: sticky; top: 0; z-index: 2; background: var(--bg-header);
+  backdrop-filter: blur(6px); text-align: left; font-weight: 600;
+  font-size: .72rem; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--text-dim); padding: .55rem .6rem; border-bottom: 1px solid var(--border-color);
+}
+#view-otp2 .metainsta-table td {
+  padding: .5rem .6rem; border-bottom: 1px solid var(--border-color);
+  vertical-align: middle; white-space: nowrap;
+}
+#view-otp2 .metainsta-table td:nth-child(4) { white-space: normal; min-width: 120px; opacity: .7; }
+#view-otp2 .metainsta-table tbody tr:hover { background: rgba(255,255,255,.03); }
+#view-otp2 .metainsta-table tbody tr:last-child td { border-bottom: 0; }
+#view-otp2 .insta-empty-state {
+  display: flex; flex-direction: column; align-items: center; gap: .5rem;
+  padding: 1.6rem 1rem; color: var(--text-dim); text-align: center;
+}
+#view-otp2 > div[style*="grid-template-columns:repeat(4"] > div {
+  min-height: 96px; display: flex; flex-direction: column; justify-content: center;
+}
+#view-otp2 code.mono, #view-otp2 .mono {
+  font-family: var(--font-mono); font-size: .8rem;
+}
+#view-otp2 .badge-pill.bg-emerald { background: rgba(74,222,128,.15); color: #4ade80; }
+#view-otp2 .badge-pill.bg-rose    { background: rgba(248,113,113,.15); color: #f87171; }
+#view-otp2 .badge-pill.bg-muted   { background: rgba(148,163,184,.14); color: #94a3b8; }
+
+/* ── Proxy pool panel ─────────────────────────────────────────────────────── */
+.px-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px;margin:16px 0}
+.px-kpi{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;
+  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
+  border:1px solid rgba(255,255,255,.07);border-left:3px solid var(--c)}
+.px-kpi__label{font-size:.68rem;letter-spacing:.09em;color:#8b98a9}
+.px-kpi__val{font-size:1.6rem;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums}
+.px-kpi__sub{font-size:.7rem;color:#8b98a9}
+.px-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 10px}
+.px-search{display:flex;align-items:center;gap:8px;flex:1;min-width:220px;padding:7px 12px;
+  border-radius:10px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03)}
+.px-search i{color:#8b98a9;font-size:.8rem}
+.px-search input{flex:1;background:none;border:0;outline:none;color:inherit;font-size:.84rem}
+.px-seg{display:flex;gap:2px;padding:3px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03)}
+.px-seg button{border:0;background:none;color:#8b98a9;font-size:.78rem;padding:5px 12px;border-radius:8px;cursor:pointer}
+.px-seg button.on{background:rgba(96,165,250,.16);color:#bfdbfe}
+.px-table-wrap{padding:0;overflow:auto}
+.px-table{width:100%;border-collapse:collapse;font-size:.82rem}
+.px-table thead th{position:sticky;top:0;z-index:1;text-align:left;font-weight:600;font-size:.68rem;letter-spacing:.08em;
+  color:#8b98a9;padding:11px 14px;background:rgba(13,17,23,.96);border-bottom:1px solid rgba(255,255,255,.07);white-space:nowrap}
+.px-table tbody td{padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.045);vertical-align:middle}
+.px-table tbody tr:hover{background:rgba(255,255,255,.028)}
+.px-table .ta-r{text-align:right}
+.px-state{display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:.8rem}
+.px-state i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.px-host{display:flex;align-items:center;gap:7px;font-weight:600}
+.px-user{font-size:.72rem;color:#7f8b9c;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.px-geo{font-size:.64rem;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:5px;
+  background:rgba(96,165,250,.16);color:#93c5fd;border:1px solid rgba(96,165,250,.28)}
+.px-chip{font-size:.64rem;padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.07);color:#9aa7b8}
+.px-chip--warn{margin-left:8px;background:rgba(251,191,36,.14);color:#fcd34d}
+.px-data{font-variant-numeric:tabular-nums;font-weight:600}
+.px-bar{height:3px;border-radius:2px;background:rgba(255,255,255,.08);margin:5px 0 3px;overflow:hidden;min-width:86px}
+.px-bar i{display:block;height:100%;background:linear-gradient(90deg,#60a5fa,#c084fc);border-radius:2px}
+.px-share{font-size:.66rem;color:#7f8b9c}
+.px-acc{font-variant-numeric:tabular-nums;font-weight:700;color:#4ade80}
+.px-checking{color:#93c5fd;font-size:.76rem}
+.px-actions{display:flex;gap:6px;justify-content:flex-end}
+.px-icon{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;
+  border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.03);color:#9aa7b8;cursor:pointer}
+.px-icon:hover{color:#e6edf3;border-color:rgba(255,255,255,.2)}
+.px-icon:disabled{opacity:.4;cursor:default}
+.px-icon--danger:hover{color:#fca5a5;border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.1)}
+.px-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:40px 0;color:#8b98a9;font-size:.85rem}
+.px-empty i{font-size:1.5rem;opacity:.5}
+.px-datacell{min-width:132px}
+.px-table .px-datacell .px-bar{margin-left:auto;width:110px}
+.px-table .px-datacell{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.px-table .px-datacell .px-bar{margin:2px 0 0}
+.px-table .px-data{white-space:nowrap}

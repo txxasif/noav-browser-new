@@ -123,15 +123,20 @@ def list_messages(address: str) -> List[dict]:
     return out
 
 
-def code_in(messages: List[dict], pattern: str = r"\b(\d{6})\b", exclude=(), skip_subject: str = "") -> str:
-    """First 6-digit code (not in ``exclude``) from a message that mentions Instagram/Meta/Facebook."""
+def code_in(messages: List[dict], pattern: str = r"(?<![#\w])(\d{6})(?![\w])", exclude=(), skip_subject: str = "") -> str:
+    """First 6-digit code (not in ``exclude``) from a message that mentions Instagram/Meta/Facebook.
+
+    The inbox page carries the mail body HTML-escaped, so unescape it first; the code is the lone number inside a
+    tag (``>736514<``). The fallback skips CSS colours (Meta's template has ``color:#141823``) and ids like
+    ``delete(191301)``: a code must not be glued to a ``#``, a letter, a digit or a bracket."""
     for m in messages:
         blob = f"{m.get('subject', '')} {m.get('text', '')}"
         if not re.search(r"instagram|meta|facebook", blob, re.I):
             continue
         if skip_subject and re.search(skip_subject, m.get("subject", ""), re.I):
             continue
-        c = [x for x in (re.findall(r">\s*(\d{6})\s*<", m.get("html", "")) + re.findall(pattern, blob)) if x not in exclude]
+        body = _html.unescape(m.get("html", ""))
+        c = [x for x in (re.findall(r">\s*(\d{6})\s*<", body) + re.findall(pattern, _html.unescape(blob))) if x not in exclude]
         if c:
             return c[0]
     return ""

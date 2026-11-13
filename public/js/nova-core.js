@@ -89,9 +89,18 @@ function initThemeNav() {
     'view-meta-creator': '#/meta',
     'view-ig-creator': '#/ig',
     'view-igv2': '#/igv2',
+    'view-igv3': '#/igv3',
+    'view-igv4': '#/igv4',
+    'view-coin': '#/coin',
+    'view-otp': '#/otp',
+    'view-otp2': '#/otp2',
+    'view-otp3': '#/otp3',
+    'view-otp4': '#/otp4',
+    'view-otpcheck': '#/otpcheck',
+    'view-horizon': '#/horizon',
+    'view-proxy': '#/proxy',
     'view-emu': '#/emu',
     'view-ig-checker': '#/igcheck',
-    'view-follow-maker': '#/followmaker',
     'view-tg-manager': '#/manager',
     'view-guide': '#/guide',
     'view-settings': '#/settings',
@@ -291,8 +300,6 @@ document.addEventListener('DOMContentLoaded', () => {
           if (igTab) igTab.style.display = 'none';
           const igCheckTab = document.querySelector('button[data-view="view-ig-checker"]');
           if (igCheckTab) igCheckTab.style.display = 'none';
-          const fmTab = document.querySelector('button[data-view="view-follow-maker"]');
-          if (fmTab) fmTab.style.display = 'none';
           const toolsT = document.getElementById('nav-tools-toggle');
           const toolsS = document.getElementById('tools-submenu');
           if (toolsT) toolsT.style.display = 'none';
@@ -320,13 +327,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  if (typeof initFollowMaker === 'function') {
-    try {
-      initFollowMaker();
-    } catch (e) {
-      console.error('[initFollowMaker error]', e);
-    }
-  }
 
   if (typeof initIgChecker === 'function') {
     try {

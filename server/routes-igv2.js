@@ -36,6 +36,30 @@ module.exports = function handleIgV2(req, res, urlObj, pathname, ctx) {
   }
 
   // ---- proxy pool (data/igv2_proxies.json, managed by emu/proxy_pool.py) ----------------
+  // GET  /api/igv2/zenex-key         -> { set, hint }   (key never leaves the server)
+  // POST /api/igv2/zenex-key {key}   -> save (empty clears); passed to workers as IGV2_ZENEX_KEY
+  if (pathname === '/api/igv2/zenex-key') {
+    const keyFile = path.join(ROOT_DIR, 'data', 'igv2_zenex.json');
+    const readKey = () => { try { return String(JSON.parse(fs.readFileSync(keyFile, 'utf8')).key || ''); } catch (e) { return ''; } };
+    const view = () => { const k = readKey(); return { set: !!k, hint: k ? '…' + k.slice(-4) : '' }; };
+    if (req.method === 'GET') return (ctx.sendJson(req, res, view()), true);
+    if (req.method === 'POST') {
+      let b = '';
+      req.on('data', c => { b += c; });
+      req.on('end', () => {
+        let key = '';
+        try { key = String(JSON.parse(b || '{}').key || '').trim(); } catch (e) {}
+        try {
+          fs.mkdirSync(path.dirname(keyFile), { recursive: true });
+          if (key) fs.writeFileSync(keyFile, JSON.stringify({ key }), { mode: 0o600 });
+          else if (fs.existsSync(keyFile)) fs.unlinkSync(keyFile);
+        } catch (e) { return ctx.sendJson(req, res, { error: e.message }); }
+        ctx.sendJson(req, res, view());
+      });
+      return true;                      // handled — without this the next handler also answers and the server crashes
+    }
+  }
+
   // GET  /api/igv2/proxies               -> { proxies:[{id,host,port,user(masked),status,stats,...}], summary }
   // POST /api/igv2/proxies  {text}       -> add "host:port:user:pass" lines (h14x style, one per line)
   // POST /api/igv2/proxies/remove {id}   -> delete one
@@ -124,8 +148,10 @@ module.exports = function handleIgV2(req, res, urlObj, pathname, ctx) {
       //   app    = legacy: Meta-list account -> app onboarding (no cookies)
       //   both   = legacy: app onboarding, then browser login to mint cookies
       //   web    = legacy: browser-only join + cookies (email-OTP path)
-      const mode = ['ar', 'ru', 'app', 'both', 'web'].includes(String(opts.mode)) ? String(opts.mode) : 'ar';
-      slot.config = { target, serials, headless, delay, concurrency, mode };
+      const mode = ['ar', 'ru', 'es', 'mix', 'app', 'both', 'web'].includes(String(opts.mode)) ? String(opts.mode) : 'ar';
+      const useProxy = opts.proxy === true || String(opts.proxy) === 'on';   // Off by default; emulator proxy is only attached when user connects from UI
+      const mail = ['priyo', 'grabmail', 'mailtm'].includes(String(opts.mail)) ? String(opts.mail) : 'priyo';
+      slot.config = { target, serials, headless, delay, concurrency, mode, mail, proxy: useProxy };
 
       const isWin = process.platform === 'win32';
       const defaultBrowsersPath = fs.existsSync(path.join(ROOT_DIR, '_internal', 'ms-playwright'))
@@ -149,6 +175,9 @@ module.exports = function handleIgV2(req, res, urlObj, pathname, ctx) {
           detached: !isWin,
           windowsHide: true,
           env: Object.assign({}, process.env, {
+            IGV2_MAIL: mail,
+            ...(useProxy ? {} : { IGV2_NO_PROXY: '1' }),
+            ...(() => { try { const k = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'data', 'igv2_zenex.json'), 'utf8')).key; return k ? { IGV2_ZENEX_KEY: String(k) } : {}; } catch (e) { return {}; } })(),
             PYTHONUNBUFFERED: '1',
             PYTHONUTF8: '1',
             PYTHONIOENCODING: 'utf-8',

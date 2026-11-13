@@ -387,10 +387,29 @@ class EngineCaptchaMixin:
         env-tunable and default lower:
         INSTA_VISUAL_CAPTCHA_TIMEOUT (cap) / INSTA_VISUAL_CAPTCHA_BAIL (hand-off).
         """
+        # "Upload a verification selfie" is in _HUMAN_TEXTS, so this monitor can
+        # never report success while the selfie screen is up: it burned its whole
+        # cap (60s) before the upload leg ever ran. Hand the page back at once.
         try:
-            timeout = float(os.environ.get("INSTA_VISUAL_CAPTCHA_TIMEOUT", "60") or 60)
+            if page.get_by_text("Upload a verification selfie",
+                                exact=False).first.is_visible():
+                if not getattr(self, "_selfie_handoff_logged", False):
+                    self._selfie_handoff_logged = True
+                    self.log('[🧩] Selfie screen up — captcha monitor skipped (upload leg takes it).')
+                return True
         except Exception:
-            timeout = 60.0
+            pass
+        # Honour the caller's budget. The old unconditional env read turned the
+        # 25s intent from _solve_captcha_ordered back into 60s of dead air.
+        try:
+            cap = float(os.environ.get("INSTA_VISUAL_CAPTCHA_TIMEOUT", "") or 0)
+        except Exception:
+            cap = 0.0
+        try:
+            caller = float(timeout or 0)
+        except Exception:
+            caller = 0.0
+        timeout = min(caller or 60.0, cap or 60.0)
         try:
             bail = float(os.environ.get("INSTA_VISUAL_CAPTCHA_BAIL", "45") or 45)
         except Exception:

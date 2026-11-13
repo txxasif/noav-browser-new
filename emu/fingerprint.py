@@ -67,18 +67,23 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Dict, List, Optional, Tuple
 
 # Increment whenever identity_props() or the derivation changes: the image tag
 # is a content hash, so without this an old cached image keeps being reused.
-FP_VERSION = "3"
+FP_VERSION = "4"
 
 BASE_IMAGE = os.environ.get("IG_EMU_BASE_IMAGE", "redroid/redroid:13.0.0-latest")
 IMAGE_PREFIX = os.environ.get("IG_EMU_IMAGE_PREFIX", "meta-ig-android")
 DATA_ROOT = os.environ.get("IG_EMU_DATA_ROOT", os.path.expanduser("~/redroid-data"))
 CACHE_ROOT = os.environ.get("IG_FP_CACHE",
                             os.path.expanduser("~/.cache/meta-creator/ig-fingerprint"))
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The dashboard stores one profile per container here; it is the source of
+# truth for containers the dashboard created (server/emu/dash.js claimIdentity).
+DATA_ROOT_PROFILES = os.environ.get(
+    "IG_EMU_PROFILES", os.path.join(_ROOT, "data", "emu", "profiles"))
 ADB_PORT_BASE = int(os.environ.get("IG_EMU_ADB_PORT_BASE", "5555"))
 ADB_PORT_MAX = ADB_PORT_BASE + 100
 BOOT_TIMEOUT = int(os.environ.get("IG_EMU_BOOT_TIMEOUT", "180"))
@@ -117,58 +122,38 @@ class FingerprintError(RuntimeError):
 # They must agree with the ROM (patch <= build date <= increment), because the
 # stock image advertises a 2024 build with a 2023 patch and that pair is one of
 # the cheapest consistency checks a fraud SDK can run.
-_MODELS: Tuple[dict, ...] = (
-    dict(brand="google", manufacturer="Google", device="panther", product="panther",
-         model="Pixel 7", build_id="TQ3A.230805.001", incremental="10087126",
-         soc_manufacturer="Google", soc_model="Tensor G2",
-         date="Tue Aug  8 21:12:33 UTC 2023", patch="2023-08-05",
-         width=1080, height=2400, dpi=420),
-    dict(brand="google", manufacturer="Google", device="bluejay", product="bluejay",
-         model="Pixel 6a", build_id="TQ3A.230805.001", incremental="10087126",
-         soc_manufacturer="Google", soc_model="Tensor",
-         date="Tue Aug  8 21:12:33 UTC 2023", patch="2023-08-05",
-         width=1080, height=2400, dpi=420),
-    dict(brand="google", manufacturer="Google", device="redfin", product="redfin",
-         model="Pixel 5", build_id="TQ3A.230805.001", incremental="10087126",
-         soc_manufacturer="Qualcomm", soc_model="SM7250",
-         date="Tue Aug  8 21:12:33 UTC 2023", patch="2023-08-05",
-         width=1080, height=2340, dpi=440),
-    dict(brand="samsung", manufacturer="samsung", device="dm3q", product="dm3qxxx",
-         model="SM-S918B", build_id="TP1A.220624.014", incremental="S918BXXS3AWF1",
-         soc_manufacturer="Qualcomm", soc_model="SM8550",
-         date="Mon Jun 26 04:11:07 KST 2023", patch="2023-06-01",
-         width=1440, height=3088, dpi=500),
-    dict(brand="samsung", manufacturer="samsung", device="a54x", product="a54xnsdx",
-         model="SM-A546E", build_id="TP1A.220624.014", incremental="A546EXXS4AWF1",
-         soc_manufacturer="samsung", soc_model="exynos1380",
-         date="Mon Jun 26 05:02:41 KST 2023", patch="2023-06-01",
-         width=1080, height=2340, dpi=405),
-    dict(brand="samsung", manufacturer="samsung", device="a53x", product="a53xnsdx",
-         model="SM-A536E", build_id="TP1A.220624.014", incremental="A536EXXS6CWF1",
-         soc_manufacturer="samsung", soc_model="exynos1280",
-         date="Mon Jun 12 06:33:19 KST 2023", patch="2023-06-01",
-         width=1080, height=2400, dpi=405),
-    dict(brand="Xiaomi", manufacturer="Xiaomi", device="fuxi", product="fuxi_global",
-         model="2211133G", build_id="TKQ1.221114.001", incremental="V14.0.5.0.TMCMIXM",
-         soc_manufacturer="Qualcomm", soc_model="SM8550",
-         date="Thu Jul 20 18:41:52 CST 2023", patch="2023-07-01",
-         width=1080, height=2400, dpi=440),
-    dict(brand="Xiaomi", manufacturer="Xiaomi", device="spes", product="spes_global",
-         model="2201117TY", build_id="TKQ1.221114.001", incremental="V14.0.2.0.TGCMIXM",
-         soc_manufacturer="Qualcomm", soc_model="SM6225",
-         date="Tue Jun 13 21:07:44 CST 2023", patch="2023-06-01",
-         width=1080, height=2400, dpi=400),
-    dict(brand="motorola", manufacturer="motorola", device="dubai", product="dubai",
-         model="moto g stylus 5G (2022)", build_id="T1SJS33.25-52-9", incremental="55",
-         soc_manufacturer="Qualcomm", soc_model="SM6375",
-         date="Wed Jul  5 12:26:51 CDT 2023", patch="2023-07-01",
-         width=1080, height=2460, dpi=400),
-    dict(brand="OnePlus", manufacturer="OnePlus", device="larry", product="larry",
-         model="CPH2465", build_id="TP1A.220905.001", incremental="4bf4ea5d0a",
-         soc_manufacturer="Qualcomm", soc_model="SM6375",
-         date="Fri Aug 18 03:22:15 CST 2023", patch="2023-08-01",
-         width=1080, height=2400, dpi=409),
-)
+# Catalogue: SHARED with the dashboard (server/emu/spoof.js loads the same
+# file), so a container created from either side reports one device. Every
+# entry is internally coherent: fingerprint parts agree with the props, the
+# panel is the real panel, the SoC matches platform/chipname, and the
+# first_api_level is plausible for the model's launch ROM.
+_CATALOGUE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "devices.json")
+_REQUIRED_DEVICE_KEYS = ("brand", "manufacturer", "model", "device", "product",
+                         "board", "platform", "chipname", "soc",
+                         "soc_manufacturer", "soc_model", "bootloader",
+                         "baseband", "build_id", "incremental", "date", "patch",
+                         "first_api_level", "vendor_patch", "width", "height",
+                         "dpi", "fps")
+
+
+def _load_catalogue() -> Tuple[List[dict], Dict[str, dict]]:
+    with open(_CATALOGUE_PATH, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    devices = list(doc["devices"])
+    socs = dict(doc.get("socs") or {})
+    for d in devices:
+        missing = [k for k in _REQUIRED_DEVICE_KEYS if not d.get(k)]
+        if missing:
+            raise FingerprintError(
+                f"devices.json: {d.get('id', '?')} missing {', '.join(missing)}")
+        if d["soc"] not in socs:
+            raise FingerprintError(
+                f"devices.json: {d['id']} references unknown soc {d['soc']}")
+    return devices, socs
+
+
+_MODELS, _SOCS = _load_catalogue()
 
 
 @dataclass(frozen=True)
@@ -193,6 +178,26 @@ class DeviceIdentity:
     build_user: str
     build_date: str
     security_patch: str
+    # --- coherence surface (added in catalogue v4) ---------------------
+    # A device that reports the right MODEL but the wrong SoC is still a
+    # one-line detect (`getprop ro.board.platform` vs the fingerprint's
+    # device). These are filled from emu/devices.json and must match the
+    # model, not the host machine.
+    board: str = ""
+    platform: str = ""
+    chipname: str = ""
+    bootloader: str = ""
+    baseband: str = ""
+    first_api_level: str = "33"
+    vendor_patch: str = ""
+    fps: int = 60
+    soc: str = ""
+    gpu: str = ""
+    mac_oui: tuple = ()
+    # SIM identity from the dashboard profile (mcc/mnc/operator/iso/iccid/imsi).
+    # Props only: Redroid ships no RIL, so ``TelephonyManager`` keeps reporting
+    # no subscription whatever this says — see ``sim_props``.
+    sim: dict = field(default_factory=dict)
 
     # -- derived -------------------------------------------------------
     @property
@@ -228,22 +233,41 @@ class DeviceIdentity:
         # container booted with the first seed's serial.
         material = "|".join((FP_VERSION, self.fingerprint, self.serial,
                              self.android_id, self.build_date,
-                             self.security_patch, self.host, self.build_user))
+                             self.security_patch, self.host, self.build_user,
+                             self.platform, self.first_api_level, self.vendor_patch))
         return hashlib.sha256(material.encode()).hexdigest()[:12]
 
     @property
     def image_tag(self) -> str:
         return f"{IMAGE_PREFIX}:{self.digest}"
 
+    def image_tag_for(self, base: str) -> str:
+        """Tag of the derived image for ``base``.
+
+        The base matters: deriving from ``redroid:13.0.0-latest`` when the
+        container ran ``redroid:13.0.0_mindthegapps`` silently strips GMS on
+        every repair. The tag therefore carries the base flavour.
+        """
+        slug = re.sub(r"[^a-z0-9]+", "-", str(base).split(":")[-1].lower()).strip("-")[:18]
+        return f"{IMAGE_PREFIX}:{self.digest}-{slug or 'base'}"
+
     @property
     def boot_args(self) -> List[str]:
+        # fps is a real tell in the other direction: 30 Hz is below every
+        # panel this catalogue emulates (phones are 60-120 Hz), and
+        # Display.getRefreshRate() reports it verbatim.
         return [f"androidboot.redroid_width={self.width}",
                 f"androidboot.redroid_height={self.height}",
                 f"androidboot.redroid_dpi={self.dpi}",
-                "androidboot.redroid_fps=30",
+                f"androidboot.redroid_fps={self.fps}",
                 # without this ro.boot.serialno is empty on a device that
                 # otherwise reports a serial — a free inconsistency
-                f"androidboot.serialno={self.serial}"]
+                f"androidboot.serialno={self.serial}",
+                # init's kExportKernelBootProps maps these androidboot.* onto
+                # ro.bootloader / ro.baseband and "unknown" otherwise — a
+                # build.prop value is silently overridden.
+                f"androidboot.bootloader={self.bootloader}",
+                f"androidboot.baseband={self.baseband}"]
 
     def as_props(self) -> Dict[str, str]:
         """The unscoped props an app reads through android.os.Build."""
@@ -265,6 +289,19 @@ class DeviceIdentity:
             "ro.serialno": self.serial,
             "ro.soc.manufacturer": self.soc_manufacturer,
             "ro.soc.model": self.soc_model,
+            "ro.product.board": self.board,
+            "ro.board.platform": self.platform,
+            "ro.hardware.chipname": self.chipname,
+            "ro.chipname": self.chipname,
+            "ro.bootloader": self.bootloader,
+            "ro.baseband": self.baseband,
+            "ro.boot.baseband": self.baseband,
+            # A Pixel 6 shipped Android 12 (API 31); reporting 33 means it
+            # first booted three releases later, which no retail unit does.
+            "ro.product.first_api_level": self.first_api_level,
+            # Vendor patch level: present on every retail device and read by
+            # integrity SDKs; empty on stock Redroid.
+            "ro.vendor.build.security_patch": self.vendor_patch,
         }
 
 
@@ -277,6 +314,29 @@ def _h(seed: str, salt: str) -> bytes:
 _SERIAL_ALPHABET = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # no I/O
 
 
+def serial_shape_ok(brand: str, serial: str) -> bool:
+    """Does ``serial`` look like the vendor that ships ``brand``?
+
+    ``R5C2582227`` is a Samsung shape; a Pixel reporting it is one getprop away
+    from being caught, so a foreign shape is re-derived rather than trusted.
+    """
+    b = str(brand or "").lower()
+    v = str(serial or "")
+    if not v:
+        return False
+    if b == "samsung":
+        return bool(re.fullmatch(r"R[0-9A-Z]{11}", v))
+    if b in ("xiaomi", "redmi", "poco", "oneplus", "realme"):
+        return bool(re.fullmatch(r"[0-9a-f]{8}", v))
+    if b == "google":
+        return bool(re.fullmatch(r"[0-9A-Z]{14}", v))
+    if b == "motorola":
+        return bool(re.fullmatch(r"Z[0-9A-Z]{11}", v))
+    if re.fullmatch(r"R[0-9A-Z]{11}", v):  # Samsung shape, wrong vendor
+        return False
+    return bool(re.fullmatch(r"[0-9A-Z]{12,16}", v))
+
+
 def _serial_for(seed: str, model: dict) -> str:
     raw = _h(seed, "serial")
     brand = str(model.get("brand", "")).lower()
@@ -287,8 +347,9 @@ def _serial_for(seed: str, model: dict) -> str:
     if brand in ("motorola",):
         return "Z" + "".join(_SERIAL_ALPHABET[b % 33] for b in raw[:11])
     if brand in ("xiaomi", "redmi", "poco", "oneplus"):
-        # these vendors commonly report an 8-char lowercase hex serial
-        return raw[:8].hex()
+        # these vendors report an 8-CHARACTER hex serial (hex() of 8 bytes is
+        # 16 characters — twice the real length)
+        return raw[:4].hex()
     return "".join(_SERIAL_ALPHABET[b % 33] for b in raw[:12])
 
 
@@ -316,6 +377,19 @@ def _build_stamp(seed: str, model: dict) -> Tuple[str, str]:
     return host, user
 
 
+def mac_for(identity: "DeviceIdentity", kind: str = "wlan") -> str:
+    """Vendor-OUI MAC (globally administered) derived from the identity.
+
+    ``02:`` (locally administered) is itself an emulator signal, so the prefix
+    must come from the model's real OUI pool; ``kind`` keeps wlan0 and eth0
+    distinct without ever reusing a neighbour's address.
+    """
+    ouis = tuple(identity.mac_oui or ("3c:28:6d",))
+    idx = int(hashlib.sha256(identity.serial.encode()).hexdigest(), 16) % len(ouis)
+    tail = hashlib.sha256((identity.serial + "|" + kind).encode()).hexdigest()[:6]
+    return ouis[idx] + ":" + ":".join(tail[i:i + 2] for i in range(0, 6, 2))
+
+
 def for_seed(seed: str) -> DeviceIdentity:
     """Deterministic identity for ``seed`` (container name / account id).
 
@@ -338,6 +412,91 @@ def for_seed(seed: str) -> DeviceIdentity:
         width=m["width"], height=m["height"], dpi=m["dpi"],
         serial=serial, android_id=android_id, host=host, build_user=build_user,
         build_date=m["date"], security_patch=m["patch"],
+        board=m["board"], platform=m["platform"], chipname=m["chipname"],
+        bootloader=m["bootloader"], baseband=m["baseband"],
+        first_api_level=m["first_api_level"], vendor_patch=m["vendor_patch"],
+        fps=m["fps"], soc=m["soc"], gpu=m.get("gpu", ""),
+        mac_oui=tuple(m.get("mac_oui") or ()),
+    )
+
+
+def from_profile(profile: dict, name: str = "") -> DeviceIdentity:
+    """Build a ``DeviceIdentity`` from a dashboard profile (``profiles/<n>.json``).
+
+    The dashboard is the source of truth for containers it created: it stores
+    the full build block, the claimed identifiers and the network identity.
+    Re-deriving from the seed instead made ``verify`` compare a device against
+    a DIFFERENT model than the one it was booted with (observed: live Pixel 6
+    vs expected SM-A546E), i.e. the pipeline's identity gate silently failed
+    open on every dashboard-created container.
+    """
+    b = dict(profile.get("build") or {})
+    ids = dict(profile.get("ids") or {})
+    net = dict(profile.get("net") or {})
+    if not b.get("model"):
+        raise FingerprintError(f"{name or 'profile'}: build.model missing")
+    device = b.get("device") or b.get("product") or ""
+    product = b.get("product") or device
+    # The catalogue is authoritative for the COHERENCE fields (SoC, board,
+    # platform, panel, fps, first_api_level). A dashboard profile written
+    # before catalogue v4 still carries the merge leftovers that made a Pixel
+    # report MediaTek (`ro.board.platform=mt6833`), so trusting it blindly
+    # would keep verifying the wrong device.
+    m = next((d for d in _MODELS
+              if d["device"] == device or d["model"] == b.get("model")), None)
+    src = dict(m or {})
+    if not m:
+        src = {
+            "brand": b.get("brand"), "manufacturer": b.get("manufacturer"),
+            "model": b.get("model"), "device": device, "product": product,
+            "board": b.get("board") or device,
+            "platform": b.get("platform") or device,
+            "chipname": b.get("chipname") or b.get("platform") or device,
+            "soc": b.get("soc") or "", "soc_manufacturer": b.get("socManufacturer") or "",
+            "soc_model": b.get("socModel") or "", "bootloader": b.get("bootloader") or "",
+            "baseband": b.get("baseband") or "", "build_id": b.get("buildId") or "",
+            "incremental": b.get("displayId") or "", "date": b.get("buildDate") or "",
+            "patch": b.get("securityPatch") or "", "first_api_level": b.get("firstApiLevel") or "33",
+            "vendor_patch": b.get("vendorPatch") or b.get("securityPatch") or "",
+            "width": b.get("width") or 1080, "height": b.get("height") or 2400,
+            "dpi": b.get("dpi") or 420, "fps": b.get("fps") or 60,
+            "gpu": b.get("gpu") or "", "mac_oui": b.get("macOui") or [],
+        }
+    brand_raw = str(src.get("brand", ""))
+    serial = str(ids.get("serialno") or b.get("serialno") or "")
+    if not serial_shape_ok(brand_raw, serial):
+        # Deterministic: derived from the (stable) ANDROID_ID, never random, so
+        # a repair + verify round-trip cannot disagree with itself.
+        serial = _serial_for(str(ids.get("androidId") or serial or name or "device"),
+                             {"brand": brand_raw})
+    return DeviceIdentity(
+        key=f"{str(src.get('brand', '')).lower()}/{src.get('device')}",
+        brand=str(src.get("brand", "")),
+        manufacturer=str(src.get("manufacturer", "")),
+        device=str(src.get("device", "")), product=str(src.get("product", "")),
+        model=str(src.get("model", "")),
+        build_id=str(b.get("buildId") or src.get("build_id") or ""),
+        incremental=str(b.get("displayId") or src.get("incremental") or ""),
+        soc_manufacturer=str(src.get("soc_manufacturer", "")),
+        soc_model=str(src.get("soc_model", "")),
+        width=int(src.get("width") or 1080), height=int(src.get("height") or 2400),
+        dpi=int(src.get("dpi") or 420),
+        serial=serial,
+        android_id=str(ids.get("androidId") or ""),
+        host=str(b.get("buildHost") or b.get("host") or "android-build"),
+        build_user=str(b.get("buildUser") or b.get("user") or "android-build"),
+        build_date=str(b.get("buildDate") or src.get("date") or ""),
+        security_patch=str(b.get("securityPatch") or src.get("patch") or ""),
+        board=str(src.get("board", "")), platform=str(src.get("platform", "")),
+        chipname=str(src.get("chipname", "")),
+        bootloader=str(src.get("bootloader", "")),
+        baseband=str(src.get("baseband", "")),
+        first_api_level=str(src.get("first_api_level", "33")),
+        vendor_patch=str(src.get("vendor_patch", "")),
+        fps=int(src.get("fps") or 60), soc=str(src.get("soc", "")),
+        gpu=str(src.get("gpu", "")),
+        mac_oui=tuple(src.get("mac_oui") or ()),
+        sim=dict(profile.get("sim") or {}),
     )
 
 
@@ -444,6 +603,25 @@ def identity_props(identity: DeviceIdentity) -> Dict[str, str]:
         "ro.serialno": identity.serial,
         "ro.soc.manufacturer": identity.soc_manufacturer,
         "ro.soc.model": identity.soc_model,
+        # Coherence surface: without these the device keeps the image's
+        # `redroid` board/platform while reporting a Pixel fingerprint.
+        "ro.product.board": identity.board,
+        "ro.build.board": identity.board,
+        "ro.board.platform": identity.platform,
+        "ro.chipname": identity.chipname,
+        "ro.hardware.chipname": identity.chipname,
+        "ro.boot.hardware": identity.device,
+        "ro.bootloader": identity.bootloader,
+        "ro.baseband": identity.baseband,
+        "ro.boot.baseband": identity.baseband,
+        "ro.product.first_api_level": identity.first_api_level,
+        "ro.vendor.build.security_patch": identity.vendor_patch,
+        "ro.config.low_ram": "false",
+        # Verified-boot trio: empty on stock Redroid and read by every
+        # integrity check as "unlocked / unknown device".
+        "ro.boot.verifiedbootstate": "green",
+        "ro.boot.flash.locked": "1",
+        "ro.boot.veritymode": "enforcing",
     }
     if epoch:
         base["ro.build.date.utc"] = epoch
@@ -519,7 +697,8 @@ def _wait_exec(container: str, timeout: int = 90) -> None:
     raise FingerprintError(f"{container}: shell never became available")
 
 
-def ensure_image(identity: DeviceIdentity, log=print) -> str:
+def ensure_image(identity: DeviceIdentity, log=print,
+                 base: Optional[str] = None) -> str:
     """Build (once) the derived image carrying ``identity``. Returns its tag.
 
     The prop files are rewritten **in place** inside a throwaway container and
@@ -529,9 +708,16 @@ def ensure_image(identity: DeviceIdentity, log=print) -> str:
     dies on ``derive_classpath``. ``cat > file`` truncates in place, keeping the
     stock inode/mode/label. Cost of the resulting layer: ~200 kB.
     """
-    tag = identity.image_tag
+    base = base or BASE_IMAGE
+    tag = identity.image_tag_for(base)
     if _docker("image", "inspect", tag, check=False).returncode == 0:
         return tag
+    # Images derived before the base-aware tag existed are still correct when
+    # the base IS the default — reuse them instead of rebuilding (and forcing
+    # another container recreate) on every upgrade.
+    if base == BASE_IMAGE and _docker("image", "inspect", identity.image_tag,
+                                      check=False).returncode == 0:
+        return identity.image_tag
 
     paths = _render_props(identity)
     tmp = f"ig-fp-build-{identity.digest}"
@@ -543,7 +729,7 @@ def ensure_image(identity: DeviceIdentity, log=print) -> str:
     log(f"building identity image {tag} ({identity.brand} {identity.model})")
     _docker("run", "-d", "--name", tmp, "--privileged",
             "--security-opt", "label=disable",
-            "--tmpfs", "/data:rw,size=4g", BASE_IMAGE)
+            "--tmpfs", "/data:rw,size=4g", base)
     try:
         _wait_exec(tmp)
         for path, part in PROP_FILES:
@@ -553,8 +739,21 @@ def ensure_image(identity: DeviceIdentity, log=print) -> str:
             if p.returncode != 0:
                 raise FingerprintError(f"patching {path} failed: "
                                        f"{p.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        # /dev/tun -> /dev/net/tun at boot (WARP / any VpnService). /dev is a
+        # container tmpfs, so the node only survives a start if init makes it:
+        # emu.tun repairs images baked before this rc existed.
+        from emu import tun as tunmod
+        p = subprocess.run(["docker", "exec", "-i", tmp, "sh", "-c",
+                            f"cat > {tunmod.TUN_RC_PATH}"],
+                           input=tunmod.TUN_RC.encode(), capture_output=True, timeout=120)
+        if p.returncode != 0:
+            raise FingerprintError(f"patching {tunmod.TUN_RC_PATH} failed: "
+                                   f"{p.stderr.decode('utf-8', 'replace').strip()[:200]}")
         _docker("stop", tmp, check=False)  # quiesce boot writes before committing
-        _docker("commit", tmp, tag, timeout=300)
+        # Record the base: a later repair must rebuild on the SAME flavour
+        # (a GApps container repaired onto the stock base loses GMS).
+        _docker("commit", "--change", f'LABEL ig.fp.base={base}',
+                "--change", f'LABEL {tunmod.TUN_LABEL}=1', tmp, tag, timeout=300)
     finally:
         _docker("rm", "-f", tmp, check=False)
     return tag
@@ -634,7 +833,7 @@ def _state(name: str) -> Optional[dict]:
 
 def ensure_instance(seed: str, name: Optional[str] = None, port: Optional[int] = None,
                     data_dir: Optional[str] = None, start: bool = True,
-                    log=print) -> dict:
+                    base: Optional[str] = None, log=print) -> dict:
     """Create a container carrying a coherent identity. Idempotent.
 
     Returns ``{"name", "serial", "port", "image", "identity"}``. An existing
@@ -650,7 +849,9 @@ def ensure_instance(seed: str, name: Optional[str] = None, port: Optional[int] =
                 "existed": True}
 
     identity = for_seed(seed)
-    image = ensure_image(identity, log=log)
+    # `base` selects the flavour: redroid/redroid:13.0.0_mindthegapps ships GMS,
+    # and a handset with no com.google.android.gms is itself a tell.
+    image = ensure_image(identity, log=log, base=base)
     port = reserve_port(port)
     data_dir = data_dir or os.path.join(DATA_ROOT, name)
     os.makedirs(data_dir, exist_ok=True)
@@ -658,6 +859,9 @@ def ensure_instance(seed: str, name: Optional[str] = None, port: Optional[int] =
     _docker("run", "-d", "--name", name, "--privileged", "--security-opt", "label=disable",
             "--restart", "unless-stopped",
             "-p", f"{port}:5555", "-v", f"{data_dir}:/data",
+            # Docker's default MAC is 02:… (locally administered) — itself an
+            # emulator signal; derive a vendor-OUI one from the identity.
+            "--mac-address", mac_for(identity, "eth0"),
             "--memory", "4g", "--cpus", "4",
             "--label", f"ig.fp.seed={seed}",
             "--label", f"ig.fp.model={identity.model}",
@@ -671,7 +875,25 @@ def ensure_instance(seed: str, name: Optional[str] = None, port: Optional[int] =
 
 
 def container_for_port(port: int) -> Optional[str]:
-    return _ports_in_use().get(int(port))
+    """Container publishing ``port`` — the RUNNING one wins.
+
+    ``_ports_in_use`` intentionally includes stopped containers (their binding
+    still collides on restart), so it can hold several names for one port. Two
+    containers published 5555 here, and the dict's last writer made
+    ``container_for_port(5555)`` return a stopped ``cm-miner1`` — the identity
+    gate then resolved the wrong container, found no profile, and **passed
+    silently**. Never accept a stopped container when a live one answers.
+    """
+    port = int(port)
+    ids = _docker("ps", check=False).stdout.split()  # running only
+    if ids:
+        fmt = ('{{.Name}} {{with index .HostConfig.PortBindings "5555/tcp"}}'
+               '{{(index . 0).HostPort}}{{end}}')
+        for line in _docker("inspect", "--format", fmt, *ids, check=False).stdout.splitlines():
+            name, _, host_port = line.partition(" ")
+            if host_port.strip() == str(port):
+                return name.lstrip("/")
+    return _ports_in_use().get(port)
 
 
 def adopt(target: str, seed: Optional[str] = None, log=print) -> dict:
@@ -702,11 +924,16 @@ def adopt(target: str, seed: Optional[str] = None, log=print) -> dict:
                 "identity": asdict(identity), "existed": True}
 
     data_dir = state["data"] or os.path.join(DATA_ROOT, name)
+    # Keep the container's MAC: a changed MAC is a device change, and the
+    # address is already part of the identity ledger.
+    old_mac = _docker("inspect", "-f", "{{.Config.MacAddress}}", name,
+                      check=False).stdout.strip()
     log(f"adopting {name}: {state['image']} -> {image} (data kept at {data_dir})")
     _docker("rm", "-f", name)
     _docker("run", "-d", "--name", name, "--privileged", "--security-opt", "label=disable",
             "--restart", "unless-stopped",
             "-p", f"{port}:5555", "-v", f"{data_dir}:/data",
+            "--mac-address", old_mac if len(old_mac.split(":")) == 6 else mac_for(identity, "eth0"),
             "--memory", "4g", "--cpus", "4",
             "--label", f"ig.fp.seed={seed}",
             "--label", f"ig.fp.model={identity.model}",
@@ -717,59 +944,292 @@ def adopt(target: str, seed: Optional[str] = None, log=print) -> dict:
 
 
 
+def _base_for(name: str, image: str) -> str:
+    """The Redroid base image this container's identity layer sits on."""
+    for label in ("ig.fp.base", "emu.base"):
+        val = _docker("image", "inspect", "-f",
+                      f'{{{{index .Config.Labels "{label}"}}}}', image,
+                      check=False).stdout.strip()
+        if val and val != "<no value>":
+            return val
+    if str(image).startswith("redroid/"):
+        return image
+    return BASE_IMAGE
+
+
+def repair(target: str, seed: Optional[str] = None, start: bool = True,
+           base: Optional[str] = None, log=print) -> dict:
+    """Rebuild a container onto its coherent identity, KEEPING /data and MAC.
+
+    Why a full recreate and not a prop patch: the panel, the refresh rate and
+    the baked prop matrix are fixed at ``docker run``. Containers created
+    before catalogue v4 keep 720x1280@30 and the merge leftovers
+    (``ro.board.platform=mt6833`` on a Pixel), which no live ``setprop`` can
+    fix because they are read-only after boot.
+
+    Identity source order: the dashboard profile (source of truth for its own
+    containers) -> explicit ``seed`` -> the container's ``ig.fp.seed`` label.
+    """
+    state = _state(target)
+    if state is None:
+        raise FingerprintError(f"no such container: {target}")
+    name = state["name"]
+    prof = dashboard_profile(name)
+    if prof:
+        identity = from_profile(prof, name)
+    else:
+        identity = for_seed(seed or state["labels"].get("ig.fp.seed") or name)
+    # Preserve what makes the device continuous: same /data (logged-in
+    # accounts), same port, same MAC (a changed MAC is a device change).
+    old_mac = _docker("inspect", "-f", "{{.Config.MacAddress}}", name,
+                      check=False).stdout.strip()
+    mem = _docker("inspect", "-f", "{{.HostConfig.Memory}}", name, check=False).stdout.strip()
+    cpus = _docker("inspect", "-f", "{{.HostConfig.NanoCpus}}", name, check=False).stdout.strip()
+    port = state["port"] or ADB_PORT_BASE
+    data_dir = state["data"] or os.path.join(DATA_ROOT, name)
+
+    if prof:
+        # One source of truth: the profile must reflect what the device now
+        # reports, otherwise the dashboard would re-bake the old fields.
+        prof.setdefault("ids", {})["serialno"] = identity.serial
+        pb = prof.setdefault("build", {})
+        pb.update({
+            "brand": identity.brand, "manufacturer": identity.manufacturer,
+            "model": identity.model, "device": identity.device,
+            "product": identity.product, "board": identity.board,
+            "platform": identity.platform, "chipname": identity.chipname,
+            "soc": identity.soc, "socManufacturer": identity.soc_manufacturer,
+            "socModel": identity.soc_model, "bootloader": identity.bootloader,
+            "baseband": identity.baseband,
+            "fingerprint": identity.fingerprint,
+            "description": identity.description,
+            "buildId": identity.build_id, "displayId": identity.incremental,
+            "securityPatch": identity.security_patch,
+            "buildDate": identity.build_date,
+            "firstApiLevel": identity.first_api_level,
+            "vendorPatch": identity.vendor_patch,
+            "width": identity.width, "height": identity.height,
+            "dpi": identity.dpi, "fps": identity.fps,
+            "gpu": identity.gpu, "macOui": list(identity.mac_oui),
+        })
+        try:
+            with open(os.path.join(DATA_ROOT_PROFILES, f"{name}.json"), "w",
+                      encoding="utf-8") as fh:
+                json.dump(prof, fh, indent=2)
+        except OSError as exc:
+            log(f"profile write-back failed: {exc}")
+
+    base = base or _base_for(name, state["image"])
+    image = ensure_image(identity, log=log, base=base)
+    current = _docker("inspect", "-f", "{{json .Config.Cmd}}", name,
+                      check=False).stdout.strip()
+    if state["image"] == image and all(a in current for a in identity.boot_args):
+        # Already coherent: re-applying the live surface is enough. Recreating
+        # anyway would churn 10 containers on every `repair-all`.
+        from emu.adb import Device
+        device = Device(f"localhost:{port}")
+        ok = device.ensure_up(log=log) if start else False
+        return {"name": name, "image": image, "port": port,
+                "identity": asdict(identity), "started": ok, "unchanged": True}
+    log(f"repairing {name}: {state['image']} -> {image} ({identity.model})")
+    _docker("rm", "-f", name, check=False)
+    args = ["run", "-d", "--name", name, "--privileged",
+            "--security-opt", "label=disable", "--restart", "unless-stopped",
+            "-p", f"{port}:5555", "-v", f"{data_dir}:/data"]
+    if old_mac and len(old_mac.split(":")) == 6:
+        args += ["--mac-address", old_mac]
+    else:
+        args += ["--mac-address", mac_for(identity, "eth0")]
+    if mem and mem.isdigit() and int(mem) > 0:
+        args += ["--memory", f"{max(512, int(mem) // (1024 * 1024))}m"]
+    if cpus and cpus.isdigit() and int(cpus) > 0:
+        args += ["--cpus", str(max(1, int(cpus) // 1_000_000_000))]
+    args += ["--label", f"ig.fp.seed={seed or name}",
+             "--label", f"ig.fp.model={identity.model.replace(' ', '_')}",
+             image, *identity.boot_args]
+    _docker(*args, timeout=300)
+    if not start:
+        _docker("stop", name, check=False)
+        return {"name": name, "image": image, "port": port,
+                "identity": asdict(identity), "started": False}
+    from emu.adb import Device  # local import: avoids a cycle at module load
+    device = Device(f"localhost:{port}")
+    # ensure_up() runs the same gate a cycle does: connect/start, identity
+    # verify, then the realism surfaces. A container that is not ready yet is
+    # reported, never silently accepted (a skipped check is a fail-open gate).
+    if not device.ensure_up(log=log):
+        log(f"{name}: recreated but not ready — apply realism later with "
+            f"`python -m emu.realism apply localhost:{port}`")
+    return {"name": name, "image": image, "port": port,
+            "identity": asdict(identity), "started": True}
+
+
+def repair_all(start: bool = True, base: Optional[str] = None,
+               log=print) -> List[dict]:
+    """Migrate every running/stopped container this module can identify."""
+    ids = _docker("ps", "-aq", check=False).stdout.split()
+    out: List[dict] = []
+    for cid in ids:
+        name = _docker("inspect", "-f", "{{.Name}}", cid, check=False).stdout.strip().lstrip("/")
+        if not name or name.startswith("buildx_"):
+            continue
+        state = _state(name)
+        if not state or not state.get("port"):
+            continue  # not a Redroid instance (no published adb port)
+        # Preserve the container's state: a stopped instance must not be
+        # started just because it was migrated.
+        running = _docker("inspect", "-f", "{{.State.Running}}", name,
+                          check=False).stdout.strip() == "true"
+        try:
+            out.append(repair(name, start=start and running, base=base, log=log))
+        except FingerprintError as exc:
+            log(f"skip {name}: {exc}")
+    return out
+
+
 # --------------------------------------------------------------------------
 # runtime state + verification
 # --------------------------------------------------------------------------
+def sim_props(sim: dict) -> Dict[str, str]:
+    """SIM *identity* props from a dashboard profile's ``sim`` block.
+
+    Scope is deliberate and narrow:
+
+    * identity only — state, PLMN (numeric/alpha), country, ICCID, IMSI. That
+      is what an inserted SIM contributes to ``getprop`` readers.
+    * **no** ``gsm.operator.*`` (network registration) and **no**
+      ``gsm.network.type``: the modem does not exist, so claiming a live
+      network contradicts ``dumpsys telephony.registry`` (OUT_OF_SERVICE) and
+      is a free detect — see ``emu/realism.py``.
+    * **no** ``gsm.sim.line1`` / ``line1Number`` / ``ro.phone.number``: an
+      MSISDN the modem cannot serve is worse than an empty one. Google's
+      signup pre-fills the SIM number and then expects an SMS that will never
+      arrive, and any caller with READ_PHONE_NUMBERS reads a dead number.
+
+    This surface is cosmetic. ``TelephonyManager.getSimState()`` reads the
+    modem (absent here) and keeps returning 0/no-subscription regardless;
+    only a framework hook (Magisk + Zygisk + LSPosed) can make the two agree.
+    """
+    mcc = str(sim.get("mcc") or "")
+    mnc = str(sim.get("mnc") or "")
+    if not mcc or not mnc:
+        return {}
+    props = {
+        "gsm.sim.state": str(sim.get("state") or "READY"),
+        "gsm.sim.operator.numeric": mcc + mnc,
+        "gsm.sim.operator.alpha": str(sim.get("operator") or ""),
+        "gsm.sim.operator.iso-country": str(sim.get("iso") or "").lower(),
+    }
+    iccid = str(sim.get("iccid") or "")
+    if iccid:
+        props["gsm.sim.serial"] = iccid
+    imsi = str(sim.get("imsi") or "")
+    if imsi:
+        props["gsm.sim.imsi"] = imsi
+    return props
+
+
 def apply_runtime(device, identity: DeviceIdentity, only_if_unset: bool = False,
                   log=print) -> None:
     """Props that cannot live in build.prop (stored in /data, per instance).
 
     ``only_if_unset`` keeps a container's identity stable: if the device already
     reports an ANDROID_ID we leave it alone, because changing it after apps have
-    cached it is itself a device-change signal.
+    cached it is itself a device-change signal. SIM props are NOT gated by that:
+    they are per-boot state that disappears with the container.
     """
+    seeded = True
     if only_if_unset:
         code, current, _ = device.shell("settings get secure android_id", timeout=15)
         if code == 0 and current.strip() not in ("", "null"):
-            return
-    model = shlex.quote(identity.model)
-    cmds = [
-        f"settings put secure android_id {identity.android_id}",
-        f"settings put secure bluetooth_name {model}",
-        f"settings put global device_name {model}",
-        f"settings put system device_name {model}",
-    ]
-    for cmd in cmds:
-        code, _, err = device.shell(cmd, timeout=15)
-        if code != 0:
-            log(f"runtime prop failed ({cmd.split()[0]}): {err.strip()[:100]}")
-    log(f"android_id -> {identity.android_id}")
+            seeded = False
+    if seeded:
+        model = shlex.quote(identity.model)
+        cmds = [
+            f"settings put secure android_id {identity.android_id}",
+            f"settings put secure bluetooth_name {model}",
+            f"settings put global device_name {model}",
+            f"settings put system device_name {model}",
+        ]
+        for cmd in cmds:
+            code, _, err = device.shell(cmd, timeout=15)
+            if code != 0:
+                log(f"runtime prop failed ({cmd.split()[0]}): {err.strip()[:100]}")
+        log(f"android_id -> {identity.android_id}")
+
+    # SIM identity is a runtime prop: it vanishes with the container, so it is
+    # re-applied on every boot here (the dashboard path does the same through
+    # server/emu/spoof.js liveCommands).
+    sim = sim_props(identity.sim)
+    if not sim:
+        return
+    applied, failed = 0, []
+    for key, value in sim.items():
+        code, _, err = device.shell(f"setprop {key} {shlex.quote(value)}", timeout=15)
+        if code == 0:
+            applied += 1
+        else:
+            failed.append(f"{key}: {err.strip()[:60]}")
+    log(f"sim identity -> {applied}/{len(sim)} props"
+        + (f" (failed: {'; '.join(failed)})" if failed else ""))
 
 
-def ensure_identity(device, log=print) -> None:
+
+def dashboard_profile(name: str) -> Optional[dict]:
+    """The dashboard's stored profile for ``name`` (``data/emu/profiles/*.json``).
+
+    One identity source per container: the dashboard writes the profile and
+    claims the identifiers, so the pipeline must read THAT instead of deriving
+    a second, different device from the seed.
+    """
+    path = os.path.join(DATA_ROOT_PROFILES, f"{name}.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def identity_for(device, name: Optional[str] = None) -> Optional[DeviceIdentity]:
+    """Identity of a live device: dashboard profile first, then ``ig.fp.seed``."""
+    serial = getattr(device, "serial", "")
+    name = name or (container_for_port(int(serial.rsplit(":", 1)[-1]))
+                    if ":" in serial else None)
+    if not name:
+        return None
+    prof = dashboard_profile(name)
+    if prof:
+        return from_profile(prof, name)
+    state = _state(name)
+    seed = (state or {}).get("labels", {}).get("ig.fp.seed")
+    return for_seed(seed) if seed else None
+
+
+def ensure_identity(device, log=print) -> Optional[DeviceIdentity]:
     """Verify (first time only: provision) the container's identity.
 
-    Resolves the owning container through the published adb port and its
-    ``ig.fp.seed`` label. Stock containers carry no label and are skipped, so
-    this is a no-op until an instance is created/adopted through this module.
+    Identity source: the dashboard profile when the container has one (its
+    labels use ``emu.*``, not ``ig.fp.seed`` — deriving from the seed there
+    compared the live Pixel 6 against an unrelated catalogue entry and the
+    gate failed open). Stock containers with neither are skipped.
     Set ``IG_FP_VERIFY=0`` to bypass.
     """
     if os.environ.get("IG_FP_VERIFY", "1") == "0":
-        return
-    serial = getattr(device, "serial", "")
-    if ":" not in serial:
-        return
-    name = container_for_port(int(serial.rsplit(":", 1)[-1]))
-    if not name:
-        return
-    state = _state(name)
-    seed = (state or {}).get("labels", {}).get("ig.fp.seed")
-    if not seed:
-        return
-    identity = for_seed(seed)
+        return None
+    identity = identity_for(device)
+    if identity is None:
+        return None
     apply_runtime(device, identity, only_if_unset=True, log=log)
     verify(device, identity)
     log(f"fingerprint ok: {identity.brand} {identity.model}")
+    # Device-realism surface props cannot express (kernel string, cpuinfo,
+    # wlan0). Never fatal: a missing mount must not cost an account.
+    try:
+        from emu import realism
+        realism.apply(device, identity, log=log)
+    except Exception as exc:  # noqa: BLE001
+        log(f"realism: {exc}")
+    return identity
 
 
 
@@ -833,6 +1293,20 @@ def audit(live: Dict[str, str]) -> dict:
     models.discard("")
     if len(models) > 1:
         faults.append(f"ro.product.<partition>.model disagree: {sorted(models)}")
+    # Coherence surface — cheap checks an SDK runs before it trusts anything.
+    if live:
+        if not live.get("ro.product.first_api_level"):
+            faults.append("ro.product.first_api_level missing (retail devices report it)")
+        if not live.get("ro.vendor.build.security_patch"):
+            faults.append("ro.vendor.build.security_patch missing")
+        abi = live.get("ro.product.cpu.abi", "")
+        if "x86" in abi or "x86" in live.get("ro.product.cpu.abilist", ""):
+            faults.append(f"ABI {abi} is x86 on a handset fingerprint")
+        if live.get("ro.debuggable") == "1" and live.get("ro.build.type") == "user":
+            faults.append("ro.debuggable=1 on a user/release-keys build")
+        host = live.get("net.hostname", "")
+        if host.startswith("android-") and len(host) != len("android-") + 16:
+            faults.append(f"net.hostname {host} is not android-<16 hex>")
     score = max(0, 100 - 25 * len(tells) - 5 * len(faults) - len(residuals))
     return {"score": score, "tells": tells, "faults": faults, "residuals": residuals}
 
@@ -866,6 +1340,23 @@ def verify(device, identity: DeviceIdentity, strict_android_id: bool = False) ->
     for p in FP_PARTITIONS:
         expected[f"ro.product.{p}.model"] = identity.model
         expected[f"ro.{p}.build.fingerprint"] = identity.fingerprint
+    # Coherence props added in catalogue v4. Tolerated when absent so images
+    # baked before the upgrade keep working (the audit flags them and the next
+    # bake/adopt fixes them); a WRONG value is still fatal.
+    coherent = {
+        "ro.product.board": identity.board,
+        "ro.board.platform": identity.platform,
+        "ro.chipname": identity.chipname,
+        "ro.bootloader": identity.bootloader,
+        "ro.product.first_api_level": identity.first_api_level,
+        "ro.vendor.build.security_patch": identity.vendor_patch,
+    }
+    for k, want in coherent.items():
+        if not want:
+            continue
+        got = live.get(k, "")
+        if got and got != want:
+            expected[k] = want
     if strict_android_id:
         expected["android_id"] = identity.android_id
 
@@ -931,10 +1422,30 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_ver.add_argument("serial")
     p_ver.add_argument("--seed", help="defaults to the container that owns the port")
 
+    p_rep = sub.add_parser("repair", help="recreate onto the coherent identity (keeps /data)")
+    p_rep.add_argument("target")
+    p_rep.add_argument("--seed")
+    p_rep.add_argument("--no-start", action="store_true")
+    p_rep.add_argument("--base", help="Redroid base image (use one with GMS)")
+
+    p_repall = sub.add_parser("repair-all", help="repair every container")
+    p_repall.add_argument("--no-start", action="store_true")
+    p_repall.add_argument("--base", help="Redroid base image (use one with GMS)")
+
     p_list = sub.add_parser("list", help="containers and their identities")
+
+    p_apply = sub.add_parser("apply", help="apply runtime + SIM props to a live device (no reboot)")
+    p_apply.add_argument("serial")
 
     args = ap.parse_args(argv)
 
+    if args.cmd == "repair":
+        _print(repair(args.target, seed=args.seed, start=not args.no_start,
+                      base=args.base))
+        return 0
+    if args.cmd == "repair-all":
+        _print(repair_all(start=not args.no_start, base=args.base))
+        return 0
     if args.cmd == "new":
         _print(ensure_instance(args.seed, name=args.name, port=args.port,
                                data_dir=args.data_dir, start=not args.no_start))
@@ -964,6 +1475,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not wait_ready(dev):
             return 2
         _print(verify(dev, ident))
+        return 0
+
+    if args.cmd == "apply":
+        dev = Device(args.serial)
+        if not dev.connect():
+            _print({"error": f"cannot reach {args.serial}"})
+            return 2
+        ident = identity_for(dev)
+        if ident is None:
+            _print({"error": "no identity (no dashboard profile and no ig.fp.seed label)"})
+            return 2
+        apply_runtime(dev, ident, only_if_unset=True, log=print)
+        _print({"device": ident.key, "android_id": ident.android_id,
+                "sim": sim_props(ident.sim)})
         return 0
 
     if args.cmd == "list":

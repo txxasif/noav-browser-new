@@ -599,6 +599,43 @@ def save_igv2_result(rec_id: str, instagram_username: str, cookies: str) -> None
             pass
 
 
+def save_igv3_result(rec_id: str, instagram_username: str, cookies: str = "") -> bool:
+    """Bank an IG Creator v3 result (emulator onboarding + app logout).
+
+    v3 rule: a clean onboarding (no human check) banks WITHOUT the browser
+    cookie leg — the row joins the v3 list as Created with whatever cookies
+    were minted (possibly empty). Empty-cookie rows are invisible to the TG
+    pool drain (its selectors require a session) but visible to the v3 list.
+    Returns True when cookies were banked, False without.
+    """
+    cookies = (cookies or "").strip()
+    conn = _conn()
+    with _lock:
+        with conn:
+            conn.execute(
+                "UPDATE accounts SET platform = 'Meta+Instagram', status = 'Created', "
+                "username = ?, instagram_username = ?, cookies = ?, "
+                "attempts = 0, claimed_at = NULL, challenged_at = NULL WHERE id = ?",
+                (instagram_username, instagram_username, cookies, rec_id)
+            )
+        sync_files()
+    try:
+        set_extra(rec_id, {"igv3_banked": True,
+                           "igv3_banked_at": int(__import__("time").time())})
+    except Exception:
+        pass
+    if cookies:
+        try:
+            os.makedirs(os.path.join(AI_DIR, "cookies"), exist_ok=True)
+            safe = "".join(c for c in str(rec_id) if c.isalnum() or c in "@._-")
+            with open(os.path.join(AI_DIR, "cookies", f"cookies_{safe}.txt"), "w",
+                      encoding="utf-8") as fh:
+                fh.write(cookies)
+        except Exception:
+            pass
+    return bool(cookies)
+
+
 def restore_ig_creator_account(rec_id: str, rotate: bool = False) -> None:
     """Restore an account's status to 'Created' if drain cycle was aborted.
 
@@ -1050,6 +1087,31 @@ def update_account(rec_id_or_username: str, updates: Dict[str, Any]) -> bool:
         return True
 
 
+def set_extra(rec_id_or_username: str, updates: Dict[str, Any]) -> bool:
+    """Merge keys into an account's ``extra`` JSON — for fields that have no column of their own
+    (phone_connected, phone_number, ...). ``update_account`` silently drops those."""
+    conn = _conn()
+    with _lock:
+        with conn:
+            row = conn.execute(
+                "SELECT id, extra FROM accounts WHERE id = ? OR username = ? OR instagram_username = ? LIMIT 1",
+                (rec_id_or_username, rec_id_or_username, rec_id_or_username)).fetchone()
+            if not row:
+                return False
+            raw = row[1]
+            if isinstance(raw, str) and raw.strip().startswith("{"):
+                try:
+                    ex = json.loads(raw)
+                except ValueError:
+                    ex = {"note": raw}
+            else:
+                ex = {"note": raw} if raw else {}          # keep plain-text extras such as 'Dead: ...'
+            ex.update(updates)
+            conn.execute("UPDATE accounts SET extra = ? WHERE id = ?", (json.dumps(ex), row[0]))
+        sync_files()
+        return True
+
+
 def clear_all() -> None:
     """Clear all accounts across database and files."""
     conn = _conn()
@@ -1102,6 +1164,15 @@ def purge_damaged(kind: str = "ig") -> int:
             removed = cur.rowcount
         sync_files()
         return removed
+
+
+def purge_with_number() -> int:
+    """Delete only Meta-list accounts that already have a phone number connected. Returns the deleted count."""
+    ids = [a["id"] for a in list_all()
+           if str(a.get("status")) == "MetaCreated" and a.get("phone_connected")]
+    for rid in ids:
+        delete_record(rid)
+    return len(ids)
 
 
 def remove_banned_or_failed() -> int:

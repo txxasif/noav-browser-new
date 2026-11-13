@@ -139,7 +139,7 @@ def validate_selection():
 # ---------------------------------------------------------------------------
 # Whole directories dropped when the module is excluded.
 MODULE_SYNC_DIRS = {
-    "ig": ["emu", "server/emu"],
+    "ig": ["server/emu"],
     "tg": ["pipelines", "tg",
            # TG-only dashboard assets (bot logos, MTProto setup guide).
            # nova-logo.png and shared assets stay.
@@ -147,7 +147,7 @@ MODULE_SYNC_DIRS = {
 }
 # Root .py files dropped when the module is excluded.
 MODULE_ROOT_FILES = {
-    "ig": ["ig_check.py", "ig_backup.py", "run_igv2.py"],
+    "ig": ["ig_check.py", "ig_backup.py", "run_igv2.py", "run_igv3.py", "igv4.py"],
     "tg": [
         "tg_bot.py", "tg_accounts.py", "tg_fingerprint.py",
         "tg_login.py", "tg_login_mtproto.py", "mtproto_bot.py",
@@ -161,19 +161,19 @@ MODULE_ROOT_FILES = {
 # Node route modules dropped when the module is excluded (server.js requires
 # them optionally, so the server boots without them).
 MODULE_SERVER_FILES = {
-    "ig": ["server/routes-igcheck.js", "server/routes-igv2.js",
+    "ig": ["server/routes-igcheck.js", "server/routes-igv2.js", "server/routes-igv3.js", "server/routes-igv4.js",
            "server/emu/dash.js", "server/emu/spoof.js"],
     "tg": ["server/routes-tg.js", "server/paygo-orchestrator.js", "server/cookie-orchestrator.js", "server/tg-start.js"],
 }
 # Dashboard scripts dropped when the module is excluded.
+# NOTE: public/js/nova-pool-panel.js is NOT listed: nova-otp.js (OTP Lab, shipped in every build) needs NovaPoolPanel.
 MODULE_PUBLIC_JS = {
-    "ig": ["public/js/nova-igcheck.js", "public/js/nova-igv2.js",
+    "ig": ["public/js/nova-igcheck.js", "public/js/nova-igv2.js", "public/js/nova-igv3.js", "public/js/nova-igv4.js",
            "public/js/nova-emu.js"],
     "tg": ["public/js/nova-tg.js", "public/js/nova-taskly2fa.js",
            "public/js/nova-tasklycookie.js",
            "public/js/nova-fastpay2fa.js", "public/js/nova-paygopool.js",
            "public/js/nova-paygocookie.js", "public/js/nova-paygo2fa.js",
-           "public/js/nova-pool-panel.js",
            "public/js/nova-manager.js", "public/js/nova-fastpay.js"],
 }
 # Per-bot root runners (only when tg ships AND the bot is selected).
@@ -198,11 +198,35 @@ BOT_VIEWS = {
 }
 # Dashboard views removed wholesale when the module is excluded.
 MODULE_VIEWS = {
-    "ig": ["view-ig-creator", "view-ig-checker", "view-igv2", "view-emu"],
+    "ig": ["view-ig-creator", "view-ig-checker", "view-igv2", "view-igv3", "view-emu"],
     "tg": ["view-tg-classic", "view-tg-taskly2fa", "view-tg-tasklycookie",
            "view-tg-fastpay2fa", "view-tg-paygopool", "view-tg-paygocookie",
            "view-tg-paygo2fa", "view-tg-manager", "view-guide"],
 }
+
+
+# Linux-only tooling (Redroid emulator / IG Creator v2 / Emulator pages) — NEVER shipped in a Windows
+# build, whatever --modules says. `emu/zenex.py` is the one exception: the Zenex SMS client is shared
+# with the Add-number step and the OTP Lab (core/lifecycle.py, otp_lab.py import `emu.zenex`).
+LINUX_ONLY_KEEP_EMU = {"zenex.py", "otpcheck.py"}  # otpcheck = Mail OTP page backend (pure mail APIs, no adb)
+LINUX_ONLY_FILES = ["run_igv2.py", "run_igv3.py", "igv4.py", "open_igv3.py", "server/routes-igv2.js", "server/routes-igv3.js", "server/routes-igv4.js", "public/js/nova-igv2.js", "public/js/nova-igv3.js", "public/js/nova-igv4.js", "public/js/nova-emu.js", "public/js/nova-emu-miner.js",
+                    "core/outlook_api.py"]
+LINUX_ONLY_DIRS = ["server/emu"]
+LINUX_ONLY_VIEWS = ["view-igv2", "view-igv3", "view-emu"]
+
+
+def linux_only_files():
+    """Repo-relative files to drop: every emu/*.py except the kept Zenex client, plus the igv2/emu UI+server."""
+    out = {os.path.join(*f.split("/")) for f in LINUX_ONLY_FILES}
+    emu_dir = os.path.join(ROOT_LIN, "emu")
+    if os.path.isdir(emu_dir):
+        for name in os.listdir(emu_dir):
+            if name.endswith((".py", ".pyc")) and name not in LINUX_ONLY_KEEP_EMU:
+                out.add(os.path.join("emu", name))
+    return out
+
+
+META_ONLY_EXCLUDED_FILES = []
 
 
 def excluded_relpaths():
@@ -244,6 +268,8 @@ def excluded_relpaths():
             ex_files.update(os.path.join(*f.split("/")) for f in files)
         for b in ALL_BOTS:
             ex_files.add(os.path.join("tg", "bots", b + ".py"))
+    ex_files.update(linux_only_files())
+    ex_dirs.update(os.path.join(*d.split("/")) for d in LINUX_ONLY_DIRS)
     return ex_dirs, ex_files
 
 
@@ -287,6 +313,7 @@ SYNC_ROOT_FILES = [
     "tg_toggle.py",         # enable/disable + remove a pooled profile
     "warm_pool.py",         # warm browser pool used by tg_cycles
     "tg_tasks.py",          # per-bot task registry (strict pick guards)
+    "otp_v2.py",            # OTP Lab v2 worker (TG bot numbers -> FB recovery -> OTP)
     "tg_flows.py",          # per-flow step pipelines (data-driven cycle steps)
     "tg_steps.py",          # step registry (single source of truth for one step)
     "run_cookie_cycle.py",  # one-shot PayGo Cookies task cycle (Meta -> IG -> cookie submit)
@@ -298,7 +325,6 @@ SYNC_ROOT_FILES = [
     "mtproto_pool.py",      # pooled warm-worker wrapper (MtprotoPooledBot)
     "run_native_cycle.py",  # one-shot Taskly 2FA native cycle (lease -> bot email+code -> IG signup -> register)
     "run_pool_2fa_cycle.py",  # one-shot Taskly 2FA POOL DRAIN (reuse pooled IG acct: rename + 2FA + register)
-    "run_igv2.py",  # IG Creator v2 worker (Meta list -> emulator onboarding -> cookies for TG)
     "run_paygo_pool_2fa_cycle.py",  # one-shot PayGo 2FA POOL DRAIN (same-to-same as Taskly pool, bot paygo)
     "run_fastpay_pool_cycle.py",  # one-shot FastPay 2FA POOL DRAIN (reuse pooled IG acct: rename + 2FA + password + Confirm)
     "tg_fastpay.py",        # FastPay2025 IG-2FA payout runner (key -> code -> Confirm)
@@ -309,6 +335,8 @@ SYNC_ROOT_FILES = [
     "tg_task_probe.py",     # single-lease task-availability probe (all bots)
     "tg_catalog.py",        # task catalog dump for the Fleet page (tg_tasks -> JSON)
     "tg_withdraw.py",       # USDT (BEP-20) withdrawal (Taskly/PayGo) + TG freeze
+    "otp_lab.py",           # OTP Lab runner (spawned by server/routes-otp.js)
+    "phone_otp.py",         # Add-number flow (Meta Account Center + Zenex), used by core/lifecycle + otp_lab
     "ig_check.py",          # Instagram account checker (IG Checker page; stdlib-only)
     "ig_backup.py",         # IG Creator full backup/restore CSV (cookies + mail session + 2FA)
     ".env.example",         # engine tuning template (user copies to .env.local; never auto-loaded)
@@ -468,6 +496,11 @@ def strip_dashboard_selection():
                           '', html, flags=re.DOTALL)
         if n:
             removed.append("tg-comments:%d" % n)
+    for _v in LINUX_ONLY_VIEWS:                      # igv2 + emulator pages: Linux dev tree only
+        drop_nav_button("data-view", _v)
+        drop_view(_v)
+    for js in ("public/js/nova-igv2.js", "public/js/nova-igv3.js", "public/js/nova-igv4.js", "public/js/nova-emu.js", "public/js/nova-emu-miner.js"):
+        drop_script_tag(js)
     if "ig" not in mods:
         for _v in MODULE_VIEWS["ig"]:
             drop_nav_button("data-view", _v)
@@ -475,6 +508,11 @@ def strip_dashboard_selection():
             drop_view(v)
         for js in MODULE_PUBLIC_JS["ig"]:
             drop_script_tag(js)
+    if is_meta_only() and re.search(r'<div class="nav-submenu" id="tools-submenu">\s*</div>', html):
+        # every Tools child is gone (IG Checker, Mr Follower, Emulator): drop the empty group header too
+        html, _n1 = re.subn(r'<button[^>]*id="nav-tools-toggle".*?</button>\s*', "", html, flags=re.DOTALL)
+        html, _n2 = re.subn(r'<div class="nav-submenu" id="tools-submenu">\s*</div>\s*', "", html)
+        removed.append("tools-group:%d/%d" % (_n1, _n2))
 
     with open(idx, "w", encoding="utf-8") as fh:
         fh.write(html)
@@ -585,6 +623,12 @@ def sync_sources():
         if os.path.isdir(_dp) and not os.path.islink(_dp):
             shutil.rmtree(_dp, ignore_errors=True)
 
+    # emu/ ships only the Zenex SMS client (see LINUX_ONLY_KEEP_EMU); give it a neutral package marker.
+    _emu_dst = os.path.join(ROOT_WIN, "emu")
+    os.makedirs(_emu_dst, exist_ok=True)
+    with open(os.path.join(_emu_dst, "__init__.py"), "w", encoding="utf-8") as fh:
+        fh.write('"""Zenex SMS client."""\n')
+
     strip_dashboard_selection()
 
     # Build-selection manifest for a TG build: which bots shipped. The
@@ -606,7 +650,9 @@ def sync_sources():
                 "meta_only": is_meta_only(),
                 "modules": selected_modules(),
                 "bots": selected_bots(),
-                "nord_rotate": False
+                "nord_rotate": False,
+                "proton_rotate": False,
+                "screenshots": False
             }, fh, indent=2)
     except Exception as exc:
         log("WARN", f"could not write build_mode.json: {exc}")
@@ -824,17 +870,6 @@ REQUIRED_IG = [
     "MetaCreator/ig_backup.py",
     "MetaCreator/server/routes-igcheck.js",
     "MetaCreator/public/js/nova-igcheck.js",
-    "MetaCreator/run_igv2.py",
-    "MetaCreator/server/routes-igv2.js",
-    "MetaCreator/public/js/nova-igv2.js",
-    "MetaCreator/emu/__init__.py",
-    "MetaCreator/emu/adb.py",
-    "MetaCreator/emu/ui.py",
-    "MetaCreator/emu/flow.py",
-    "MetaCreator/emu/cookies.py",
-    "MetaCreator/server/emu/dash.js",
-    "MetaCreator/server/emu/spoof.js",
-    "MetaCreator/public/js/nova-emu.js",
 ]
 REQUIRED_TG = [
     "MetaCreator/server/routes-tg.js",
@@ -878,7 +913,6 @@ REQUIRED_TG = [
     "MetaCreator/pipelines/telegram/tg_support.py",
     "MetaCreator/pipelines/telegram/tg_worker.py",
     "MetaCreator/public/js/nova-tg.js",
-    "MetaCreator/public/js/nova-pool-panel.js",
     "MetaCreator/public/js/nova-manager.js",
 ]
 REQUIRED_BOT = {

@@ -40,8 +40,9 @@ J2USAxZVGYPzn1JzwWzQ1YWSLSuBqabxuF6i77hfpdXinEHkBA/icuYbphq20p1d
 kQIDAQAB
 -----END PUBLIC KEY-----
 """
-# Dev override (META_DEV_MODE/SKIP_LICENSE env) is disabled in shipped builds.
-LICENSE_ALLOW_DEV_OVERRIDE = False
+# Dev override: only in a source checkout (a .git dir next to core/) — shipped builds have none, so it
+# can never be on there. In a checkout it is ON by default; set META_DEV_MODE=0 to test the real license.
+LICENSE_ALLOW_DEV_OVERRIDE = os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".git"))
 
 IGNORED_INTERFACE_PATTERNS = [
     re.compile(p, re.IGNORECASE)
@@ -172,7 +173,7 @@ def get_cpu_models() -> str:
                 try:
                     with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"HARDWARE\DESCRIPTION\System\CentralProcessor\{i}") as k:
                         val, _ = winreg.QueryValueEx(k, "ProcessorNameString")
-                        models.append(str(val).strip())
+                        models.append(str(val))      # NOT stripped: Node's os.cpus() keeps the registry string as-is (AMD names often end in spaces)
                     i += 1
                 except OSError:
                     break
@@ -399,9 +400,7 @@ class LicenseManager:
     def validate_or_activate(
         self, input_key: str | None = None, force_remote: bool = False
     ) -> dict:
-        if LICENSE_ALLOW_DEV_OVERRIDE and (
-            os.environ.get("META_DEV_MODE") == "1" or os.environ.get("SKIP_LICENSE") == "1"
-        ):
+        if LICENSE_ALLOW_DEV_OVERRIDE and os.environ.get("META_DEV_MODE") != "0":
             return {
                 "status": "ACTIVE",
                 "isValid": True,

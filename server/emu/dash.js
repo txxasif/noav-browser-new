@@ -7,8 +7,10 @@ const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 const spoof = require('./spoof');
+const fleet = require('./fleet');
 const bake = require('./bake');
 const audit = require('./audit');
+const realism = require('./realism');
 
 const ROOT_MC = path.join(__dirname, '..', '..');
 const DATA_ROOT = process.env.REDROID_DATA || path.join(os.homedir(), 'redroid-data');
@@ -35,6 +37,21 @@ const adbShell = (serial, cmd, opts) => adb(serial, ['shell', cmd], opts);
 // ---------- spoof profiles (SIM + device realism, injectable anytime) ----------
 // Stored at <ROOT>/profiles/<name>.json. BOOT props go on the docker cmdline,
 // LIVE props apply via adb in seconds and are re-applied after start/restart.
+const b64 = (obj) => Buffer.from(JSON.stringify(obj), 'utf8').toString('base64');
+
+// Resolve the catalogue entry for a build block. The old lookup compared the
+// model literally, so `Pixel 6` (label says "space, skipped") never matched
+// and the container fell back to the 720x1280@280 defaults — a phone-invalid
+// panel (and 30 Hz) on a 1080x2400@420 device.
+function presetFor(build) {
+  const norm = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const b = build || {};
+  return (spoof.DEVICES || []).find(d => b.id && d.id === b.id)
+    || (spoof.DEVICES || []).find(d => b.device && d.device === b.device)
+    || (spoof.DEVICES || []).find(d => b.model && norm(d.model) === norm(b.model))
+    || null;
+}
+
 function profilePath(name) { return path.join(PROFILES, name + '.json'); }
 function loadProfile(name) {
   try {
@@ -60,6 +77,10 @@ function saveIdents(obj) {
     fs.writeFileSync(IDENT_PATH, JSON.stringify(obj, null, 2));
   } catch (e) {}
 }
+function forgetIdentity(name) {
+  const all = loadIdents();
+  if (all[name]) { delete all[name]; saveIdents(all); }
+}
 function claimIdentity(name, profile) {
   const all = loadIdents();
   const mine = all[name] || {};
@@ -72,11 +93,16 @@ function claimIdentity(name, profile) {
   }
   const ids = profile.ids = profile.ids || {};
   const net = profile.net = profile.net || {};
-  const fresh = () => ({
-    imei: spoof.randomImei(), imei2: spoof.randomImei(),
-    serialno: 'R5C' + spoof.randDigits(7),
-    androidId: spoof.randHex(16), mac: spoof.vendorMac(profile),
-  });
+  // Serial SHAPE follows the vendor: 'R5C…' is Samsung, never a Pixel.
+  const fresh = () => {
+    const androidId = spoof.randHex(16);
+    return {
+      imei: spoof.randomImei(), imei2: spoof.randomImei(),
+      serialno: spoof.serialFor((profile.build || {}).brand, androidId.split('')
+        .reduce((h, ch) => ((h * 31 + ch.charCodeAt(0)) | 0), 0)),
+      androidId, mac: spoof.vendorMac(profile),
+    };
+  };
   const next = Object.assign({}, mine);
   for (const k of ['imei', 'imei2', 'serialno', 'androidId', 'mac']) {
     const cur = String(next[k] || '').toLowerCase();
@@ -91,6 +117,228 @@ function claimIdentity(name, profile) {
   all[name] = next;
   saveIdents(all);
   return profile;
+}
+
+// Make a booted Android lighter and snappier: no animations, a hard cap on cached background processes,
+// cached RAM released. Safe to repeat. Applied after every boot / create and from the Tune button.
+// Redroid only creates /dev/net/tun; the 1.1.1.1 / WARP app opens /dev/tun, a tmpfs symlink that vanishes on every
+// container restart ("can't connect"). Recreate it whenever a container comes up.
+// Primary protection is the image itself (/vendor/etc/init/zz-tun.rc, `on boot: symlink /dev/net/tun /dev/tun`,
+// baked by emu/tun.py and by both bake paths) — this is the repair for containers already running.
+function armTun(name) {
+  return run('docker', ['exec', name, 'sh', '-c', '[ -e /dev/tun ] || ln -sf /dev/net/tun /dev/tun'], { timeout: 15000 }).catch(() => {});
+}
+// ---------- fleet enumeration ----------
+// Every label-based sweep (tun repair, tun report) goes through this: `docker ps`
+// filtered to the dashboard label, miners dropped by NAME **and** by LABEL.
+// A coin-miner container carries `redroid.dashboard=1` as soon as one of the IG
+// bake paths rebuilt it, so a bare label query is not enough — that is exactly
+// how mining phones kept surfacing inside the IG Creator fleet.
+async function fleetContainers({ all = false } = {}) {
+  const args = ['ps'];
+  if (all) args.push('-a');
+  args.push('--filter', 'label=' + LABEL, '--format', '{{.Names}}\t{{.Label "redroid.miner"}}');
+  const out = String(await run('docker', args, { timeout: 20000 }) || '');
+  return out.split('\n').map(l => l.split('\t')).filter(p => p[0] && p[0].trim())
+    .filter(p => !fleet.isMiner(p[0].trim(), (p[1] || '').trim())).map(p => p[0].trim());
+}
+
+// Docker's `--restart unless-stopped` brings the fleet back after a host reboot
+// without ever touching a dashboard route, so nothing armed /dev/tun and every
+// WARP toggle came back Disconnected. Heal the whole fleet on boot and on a slow
+// timer (one `docker exec` per running instance; a no-op when the node is there).
+async function reconcileTun() {
+  try {
+    const names = await fleetContainers();
+    const missing = [];
+    for (const n of names) {
+      const ok = await run('docker', ['exec', n, 'sh', '-c', '[ -e /dev/tun ]'], { timeout: 15000 })
+        .then(() => true).catch(() => false);
+      if (!ok) missing.push(n);
+    }
+    if (!missing.length) return [];
+    for (const n of missing) await armTun(n);
+    console.log('[emu] /dev/tun re-armed: ' + missing.join(', '));
+    return missing;
+  } catch (e) { return []; }
+}
+const tunTimer = setInterval(reconcileTun, 120000);
+if (tunTimer.unref) tunTimer.unref();
+setTimeout(reconcileTun, 2000);
+const PROXY_HOLD_DIR = path.join(ROOT_MC, 'data', 'emu_proxy');
+function isProxyHeld(serial) {
+  if (!serial) return false;
+  const f = path.join(PROXY_HOLD_DIR, String(serial).replace(/[:/]/g, '_') + '.json');
+  try {
+    const st = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const pid = parseInt(st && st.pid, 10);
+    if (!pid) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    try { fs.unlinkSync(f); } catch {}
+    return false;
+  }
+}
+async function clearProxyUnlessHeld(serial) {
+  if (!serial || isProxyHeld(serial)) return false;
+  await adbShell(serial,
+    'settings put global http_proxy :0; settings delete global http_proxy; ' +
+    'settings delete global global_http_proxy_host; settings delete global global_http_proxy_port; ' +
+    'settings delete global global_http_proxy_exclusion_list',
+    { timeout: 15000 }).catch(() => {});
+  return true;
+}
+async function tuneLive(serial) {
+  await clearProxyUnlessHeld(serial);
+  const cmds = [
+    'settings put global window_animation_scale 0', 'settings put global transition_animation_scale 0',
+    'settings put global animator_duration_scale 0',
+    'settings put global activity_manager_constants max_cached_processes=6,background_settle_time=2000',
+    'am kill-all', 'pm trim-caches 512M',
+  ];
+  const out = [];
+  for (const c of cmds) {
+    try { await adbShell(serial, c, { timeout: 20000 }); out.push('ok ' + c.slice(0, 48)); }
+    catch (e) { out.push('! ' + c.slice(0, 48)); }
+  }
+  return out;
+}
+// ---------- performance floor (host-derived, never a magic number) ----------
+// The old defaults (`--cpus 2`, 1.5 GB, `--memory-swap == --memory`, guest GPU)
+// are what made every instance crawl: a 12-thread host handed each Android two
+// vCPUs, so the cgroup throttled it flat, and Android 13 + Instagram sat at the
+// low-memory-killer limit with no swap (LMK kills instead of paging). Everything
+// below scales with the HOST, and every path only RAISES a container to the
+// floor — nothing downgrades an instance any more (a Tune used to undo a 4 GB /
+// 4 vCPU create back to 1.5 GB / 2 vCPU).
+const hostCores = () => Math.max(1, (os.cpus() || []).length || 1);
+const hostMemMb = () => Math.max(2048, Math.round(os.totalmem() / 1048576));
+const hasDri = () => fs.existsSync('/dev/dri');   // i915 / amdgpu / nvidia render node
+function perfDefaults() {
+  const cores = hostCores(), memMb = hostMemMb();
+  return {
+    cpus: Math.min(8, Math.max(4, Math.floor(cores / 2))),        // 4..8 vCPU
+    // host/4, but never above 6 GB: five instances at 6 GB still fit a 30 GB
+    // box with swap, eight at 8 GB would not. Override per instance (Lab →
+    // RAM/CPU, or fleet-wide with the "All" button).
+    memMb: Math.min(6144, Math.max(3072, Math.floor(memMb / 4))),
+  };
+}
+// Container side: apply the perf floor. Never shrinks.
+async function tuneContainer(name) {
+  const d = perfDefaults();
+  let cur = { mem: 0, cpus: 0 };
+  try {
+    const out = await run('docker', ['inspect', '-f', '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}', name], { timeout: 15000 });
+    const [m, c] = String(out).trim().split(/\s+/).map(Number);
+    cur = { mem: m || 0, cpus: c ? c / 1e9 : 0 };
+  } catch (e) {}
+  const memMb = Math.max(d.memMb, Math.round(cur.mem / 1048576));
+  const cpus = Math.max(d.cpus, Math.round(cur.cpus));
+  const mb = memMb, half = Math.round(memMb / 2), twice = memMb * 2;
+  return run('docker', ['update',
+    '--memory', mb + 'm', '--memory-swap', twice + 'm', '--memory-reservation', half + 'm',
+    '--cpus', String(cpus), '--cpu-shares', '1024', name], { timeout: 30000 })
+    .then(() => 'container floor ' + mb + 'm / ' + cpus + ' cpu (swap ' + twice + 'm)')
+    .catch(e => '! ' + e.message.split('\n')[0]);
+}
+// GPU: `gpu_mode=host` is the difference between i915 drawing the frame and
+// SwiftShader rasterising 1080x2340 on the CPU. On by default whenever the host
+// exposes a render node; `gpuHost:false` opts out.
+
+// What "Wipe" / "New ID" clears: Instagram, Via and the default web browser. Every other app (WARP, miners, ...)
+// keeps its data. The default browser is resolved from the device itself, then the usual browsers as a fallback.
+const WIPE_BASE = ['com.instagram.android', 'mark.via.gp'];
+const WIPE_BROWSERS = ['com.android.chrome', 'org.chromium.webview_shell', 'com.android.browser'];
+async function wipeApps(serial) {
+  const targets = new Set(WIPE_BASE);
+  try {
+    const out = await adbShell(serial, 'cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com', { timeout: 15000 });
+    const pkg = String(out).split('\n').map(l => l.trim()).filter(l => l.includes('/')).pop();
+    const name = pkg ? pkg.split('/')[0] : '';
+    if (/^[a-zA-Z0-9_.]+$/.test(name) && name !== 'android') targets.add(name);
+  } catch (e) {}
+  const have = String(await adbShell(serial, 'pm list packages', { timeout: 20000 }).catch(() => ''));
+  WIPE_BROWSERS.forEach(b => { if (have.includes('package:' + b)) targets.add(b); });
+  const done = [];
+  await Promise.all([...targets].map(async pkg => {
+    if (!have.includes('package:' + pkg)) return;
+    await adbShell(serial, `am force-stop ${pkg}`, { timeout: 15000 }).catch(() => {});
+    const r = await adbShell(serial, `pm clear ${pkg}`, { timeout: 30000 }).catch(() => '');
+    if (/Success/i.test(r)) done.push(pkg);
+    await adbShell(serial, `rm -rf /sdcard/Android/data/${pkg} /sdcard/Android/media/${pkg} 2>/dev/null`, { timeout: 15000 }).catch(() => {});
+  }));
+  return done;
+}
+
+// ---------- full device reset ("behave like a new device") --------------------
+// What "Reset" clears: EVERY installed third-party package (IG, Via, browsers,
+// WARP, miners, ...) plus the Google stack, which is where the advertising id
+// (GAID) and the GSF id live. A `pm clear` of GMS deletes its data dir, so the
+// next launch registers a brand-new GAID instead of reusing the farm's.
+const GOOGLE_ID_PKGS = ['com.google.android.gms', 'com.google.android.gsf', 'com.android.vending'];
+async function clearAllApps(serial) {
+  const done = [], failed = [];
+  const have = String(await adbShell(serial, 'pm list packages', { timeout: 30000 }).catch(() => ''));
+  const installed = new Set(have.split('\n').map(l => l.replace(/^package:/, '').trim()).filter(Boolean));
+  const targets = new Set();
+  const third = String(await adbShell(serial, 'pm list packages -3', { timeout: 30000 }).catch(() => ''));
+  third.split('\n').map(l => l.replace(/^package:/, '').trim()).filter(Boolean).forEach(p => targets.add(p));
+  GOOGLE_ID_PKGS.forEach(p => { if (installed.has(p)) targets.add(p); });
+  // The browser the user actually opens is resolved from the device: a browser
+  // shipped as a SYSTEM app is not in `pm list packages -3` and would otherwise
+  // keep its logged-in session.
+  try {
+    const out = await adbShell(serial, 'cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://example.com', { timeout: 15000 });
+    const pkg = String(out).split('\n').map(l => l.trim()).filter(l => l.includes('/')).pop();
+    const name = pkg ? pkg.split('/')[0] : '';
+    if (/^[a-zA-Z0-9_.]+$/.test(name) && name !== 'android' && installed.has(name)) targets.add(name);
+  } catch (e) {}
+  const list = [...targets].filter(p => /^[a-zA-Z0-9_.]+$/.test(p));
+  // Bounded concurrency: `pm clear` blocks the package manager, so 3 at a time
+  // is as fast as this gets without wedging the shell.
+  let k = 0;
+  await Promise.all(Array.from({ length: Math.min(3, list.length) }, async () => {
+    while (k < list.length) {
+      const pkg = list[k++];
+      await adbShell(serial, `am force-stop ${pkg}`, { timeout: 15000 }).catch(() => {});
+      const r = await adbShell(serial, `pm clear ${pkg}`, { timeout: 60000 }).catch(() => '');
+      if (/Success/i.test(r)) done.push(pkg); else failed.push(pkg);
+    }
+  }));
+  // Scoped storage outlives `pm clear` on some builds; the GAID / GSF files are
+  // only gone when GMS data really went away (root needed, best-effort).
+  await adbShell(serial, 'rm -rf /sdcard/Android/data/* /sdcard/Android/media/* /sdcard/Android/obb/* 2>/dev/null; '
+    + 'rm -f /data/data/com.google.android.gms/shared_prefs/adid_settings.xml* '
+    + '/data/data/com.google.android.gsf/shared_prefs/*.xml 2>/dev/null; true', { timeout: 30000 }).catch(() => {});
+  return { done, failed };
+}
+
+// A reset must not keep the PHONE either: a fresh SIM on the same model /
+// fingerprint / build date is still the same device to any SDK. So the build
+// identity comes from a new name-seeded catalogue entry (new model, fingerprint,
+// build id + date, SoC), and every id below it is re-rolled. SIM country, locale
+// and the egress proxy are kept — those are the operator's choices, not identity.
+function rotateIdentity(name, cur) {
+  const pick = spoof.profileFor(`${name}:${Date.now()}:${spoof.randHex(6)}`);
+  const base = cur || pick;
+  const p = spoof.normalizeProfile({
+    ...pick,
+    sim: { ...(base.sim || {}) },
+    locale: { ...(base.locale || {}) },
+    ...(base.proxy ? { proxy: base.proxy } : {}),
+  });
+  p.sim.msin = spoof.randomMsin(p.sim.mnc);
+  p.sim.imsi = p.sim.mcc + p.sim.mnc + p.sim.msin;
+  p.sim.iccid = spoof.randomIccid();
+  p.sim.phone = spoof.randomPhone(p.sim.iso);
+  p.ids.imei = spoof.randomImei();
+  p.ids.imei2 = spoof.randomImei();
+  p.ids.androidId = spoof.randHex(16);
+  p.ids.serialno = spoof.serialFor(p.build.brand, parseInt(spoof.randHex(8), 16));
+  p.net.mac = spoof.vendorMac(p);
+  return p;
 }
 
 async function applySpoofLive(serial, profile) {
@@ -282,12 +530,47 @@ async function listInstances() {
   // accept derived identity images (redroid-id:<model>-<hash>) as instances too
   // instances come from stock redroid, dashboard-baked (redroid-id:) and
   // pipeline-baked (meta-ig-android:) images alike
-  // cm-* containers belong to the Coin Miner section (miner.js), not the IG fleet
-  const names = out.split('\n').filter(l => /\|(?:redroid\/|redroid-id:|meta-ig-android:)/.test(l)).map(l => l.split('|')[0]).filter(n => !n.startsWith('cm-'));
+  const candidates = out.split('\n').filter(l => /\|(?:redroid\/|redroid-id:|meta-ig-android:)/.test(l)).map(l => l.split('|')[0]);
+  if (!candidates.length) return [];
+  // Coin Miner containers (emu/miner.js) are a SEPARATE fleet: they must never
+  // appear here, or the dashboard offers to sign accounts up on a mining phone.
+  // Filter by `cm-` name AND by the redroid.miner=1 label — a container
+  // recreated by the IG bake paths keeps its name but can lose the label, and a
+  // hand-renamed miner keeps neither. See server/emu/fleet.js.
+  const insp = fleet.igOnly(JSON.parse(await run('docker', ['inspect', ...candidates])));
+  const names = insp.map(c => c.Name.replace(/^\//, ''));
   if (!names.length) return [];
-  const insp = JSON.parse(await run('docker', ['inspect', ...names]));
+  // Host-port ownership for the WHOLE docker host, miners included: a serial
+  // ("localhost:5555") is a port, and `adb -s localhost:5555` reaches whatever
+  // container actually publishes it. When a coin miner holds the port an IG
+  // instance claims, that "IG instance" *is* the mining phone — every screenshot
+  // / install / identity apply landed on the miner (that is how miners ended up
+  // with baked IG fingerprints). Such a row keeps its card but loses its serial,
+  // so no panel and no pipeline can hand it out.
+  const portOwner = new Map();
+  try {
+    const ids = String(await run('docker', ['ps', '-aq'], { timeout: 20000 })).split(/\s+/).filter(Boolean);
+    if (ids.length) {
+      const out = String(await run('docker', ['inspect', '--format',
+        '{{.Name}}\t{{json .HostConfig.PortBindings}}', ...ids], { timeout: 30000 }));
+      for (const line of out.split('\n')) {
+        const [rawName, json] = line.split('\t');
+        if (!rawName || !json) continue;
+        const owner = rawName.trim().replace(/^\//, '');
+        let bind = {};
+        try { bind = JSON.parse(json) || {}; } catch { continue; }
+        for (const b of (bind['5555/tcp'] || [])) {
+          const p = +(b && b.HostPort);
+          if (!p) continue;
+          if (!portOwner.has(p)) portOwner.set(p, []);
+          portOwner.get(p).push(owner);
+        }
+      }
+    }
+  } catch {}
   const devOut = await run('adb', ['devices']).catch(() => '');
-  const online = new Set(devOut.split('\n').slice(1).filter(l => /\tdevice$/.test(l)).map(l => l.split('\t')[0]));
+  // adb may list a container as emulator-<port> (auto-discovered) instead of localhost:<port>
+  const online = new Set(devOut.split('\n').slice(1).filter(l => /\tdevice$/.test(l)).map(l => l.split('\t')[0].replace(/^emulator-(\d+)$/, 'localhost:$1')));
   let stats = {};
   try {
     const s = await run('docker', ['stats', '--no-stream', '--format', '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}', ...names], { timeout: 20000 });
@@ -296,11 +579,17 @@ async function listInstances() {
   return insp.map(c => {
     const name = c.Name.replace(/^\//, '');
     const binding = (c.HostConfig.PortBindings['5555/tcp'] || [])[0];
-    const port = binding ? +binding.HostPort : null;
+    let port = binding ? +binding.HostPort : null;
+    // Collision guard: the port is published by a container that is not this
+    // IG instance (a coin miner on 5555 is the usual case) -> this instance has
+    // no usable serial. `conflict` names the squatter so the card can say why.
+    let conflict = null;
+    const owners = port ? (portOwner.get(port) || []).filter(o => o !== name) : [];
+    if (owners.length) { conflict = owners[0]; port = null; }
     const serial = port ? `localhost:${port}` : null;
     return {
       name, port, serial, image: c.Config.Image, status: c.State.Status, running: c.State.Running,
-      adb: serial ? online.has(serial) : false, created: c.Created,
+      adb: serial ? online.has(serial) : false, created: c.Created, conflict,
       args: c.Config.Cmd || [], data: (c.Mounts.find(m => m.Destination === '/data') || {}).Source || '',
       stats: stats[name] || null, task: tasks.get(name) || null,
     };
@@ -312,11 +601,33 @@ async function getInstance(name) {
   if (!inst) throw new Error('instance not found');
   return inst;
 }
-async function freePort() {
+async function freePort({ start = 5558 } = {}) {
   const used = new Set();
-  const out = await run('docker', ['ps', '-a', '--format', '{{.Ports}}']);
-  for (const m of out.matchAll(/:(\d+)->/g)) used.add(+m[1]);
-  for (let p = 5555; p < 5700; p++) if (!used.has(p)) return p;
+  // Inspect ALL containers (including stopped/exited ones) so a stopped container's
+  // HostPort is never reassigned to another instance.
+  try {
+    const ids = String(await run('docker', ['ps', '-aq'], { timeout: 20000 })).split(/\s+/).filter(Boolean);
+    if (ids.length) {
+      const out = String(await run('docker', ['inspect', '--format',
+        '{{json .HostConfig.PortBindings}}', ...ids], { timeout: 30000 }));
+      for (const line of out.split('\n')) {
+        if (!line.trim()) continue;
+        try {
+          const bind = JSON.parse(line) || {};
+          for (const arr of Object.values(bind)) {
+            for (const b of (arr || [])) {
+              const p = +(b && b.HostPort);
+              if (p) used.add(p);
+            }
+          }
+        } catch {}
+      }
+    }
+  } catch {
+    const out = await run('docker', ['ps', '-a', '--format', '{{.Ports}}']);
+    for (const m of out.matchAll(/:(\d+)->/g)) used.add(+m[1]);
+  }
+  for (let p = start; p < 5700; p++) if (!used.has(p)) return p;
   throw new Error('no free port');
 }
 async function listImages() {
@@ -338,30 +649,45 @@ async function createInstance(b) {
   await requireBinder();
   const name = String(b.name || '');
   if (!NAME_RE.test(name)) throw new Error('name: letters, digits, _ . - only');
+  // `cm-` is the Coin Miner namespace (emu/miner.js). Creating an IG instance
+  // there produced a container that every miner query picked up as a miner and
+  // every IG query refused — refuse at the door instead.
+  if (fleet.isMinerName(name)) throw fleet.minerError(name);
   if ((await listInstances()).some(i => i.name === name)) throw new Error('name already used');
   let image = String(b.image || 'redroid/redroid:13.0.0-latest');
   if (!/^[a-zA-Z0-9._\/:-]+$/.test(image)) throw new Error('bad image');
   const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
   let w = num(b.width, 720, 240, 4000), h = num(b.height, 1280, 320, 4000);
   let dpi = num(b.dpi, 280, 100, 640);
-  const fps = num(b.fps, 30, 10, 120);
+  // GPU host mode is the default (not an opt-in checkbox): /dev/dri exists on
+  // every box that can render at all, and guest mode = SwiftShader = crawl.
+  const gpuHost = b.gpuHost === undefined || b.gpuHost === null || b.gpuHost === '1' || b.gpuHost === true
+    ? hasDri() : (b.gpuHost !== false && b.gpuHost !== '0');
+  const pd = perfDefaults();
+  let fps = num(b.fps, 60, 60, 120);
   // A spoofed device whose screen doesn't match the model is an instant tell
-  // (Redmi Note 10 = 1080x2400@409, not 720x1280@280): the preset wins.
+  // (Redmi Note 10 = 1080x2400@409, not 720x1280@280): the identity wins.
   try {
     const want = (b.spoof && b.spoof.build) || {};
-    const preset = (spoof.DEVICES || []).find(d => d.model === want.model || d.device === want.device);
-    if (preset && preset.width) { w = preset.width; h = preset.height; dpi = preset.dpi; }
+    const preset = presetFor(want);
+    if (preset && preset.width) { w = preset.width; h = preset.height; dpi = preset.dpi; fps = Math.max(60, preset.fps || fps); }
   } catch (e) {}
+  // A software rasteriser cannot fill 120 Hz at 1080p — it only burns the vCPUs
+  // the guest needs for the app. Without a GPU the panel rate is capped at 60.
+  if (!gpuHost) fps = 60;
   const port = b.port ? num(b.port, 0, 1024, 65535) : await freePort();
   const dataDir = path.join(DATA_ROOT, name);
   fs.mkdirSync(dataDir, { recursive: true });
   const args = ['run', '-itd', '--privileged', '--restart', 'unless-stopped', '--name', name, '--label', LABEL,
-    '-v', `${dataDir}:/data`, '-p', `${port}:5555`, '__MAC__'];
+    '--network', 'redroid-lan', '-v', `${dataDir}:/data`, '-p', `${port}:5555`, '__MAC__'];
   // Real GPU when the host exposes one: without it browsers report
   // llvmpipe/SwiftShader, one of the loudest emulator tells.
-  if (fs.existsSync('/dev/dri')) args.push('--device', '/dev/dri');
-  args.push('--memory', `${num(b.memory, 4096, 512, 32768)}m`);
-  args.push('--cpus', String(num(b.cpus, 4, 1, 32)));
+  if (hasDri()) args.push('--device', '/dev/dri');
+  {
+    const memMb = num(b.memory, pd.memMb, 512, 32768);
+    args.push('--memory', memMb + 'm', '--memory-swap', (memMb * 2) + 'm', '--memory-reservation', Math.round(memMb / 2) + 'm');
+    args.push('--cpus', String(num(b.cpus, pd.cpus, 1, 32)), '--cpu-shares', '1024');
+  }
   // Vendor-OUI MAC: 02:xx (locally administered) is itself an emulator tell.
   let mac = (b.spoof && b.spoof.net && b.spoof.net.mac) || spoof.vendorMac(b.spoof || null);
   if (isLocalMac(mac) || !/^[0-9a-f]{2}(:[0-9a-fA-F]{2}){5}$/i.test(mac)) mac = spoof.vendorMac(b.spoof || null);
@@ -379,15 +705,25 @@ async function createInstance(b) {
     if (errs.length) throw new Error('spoof: ' + errs[0]);
     claimIdentity(name, profile);
     saveProfile(name, profile);
+    // The stored profile is the truth: it may have been healed to a catalogue
+    // entry whose panel/fps differ from the request (a custom model keeps the
+    // requested geometry).
+    const dev = presetFor(profile.build);
+    if (dev && dev.width) {
+      w = dev.width; h = dev.height; dpi = dev.dpi;
+      fps = Math.max(60, dev.fps || fps);
+    }
     if (b.bake !== false && b.bake !== '0') {
       const baked = await bake.bakeIdentityImage(image, profile, m => console.log('[bake] ' + m));
       image = baked.image;
     }
   }
+  args.push('--label', `ig.fp.seed=${name}`, '--label',
+    `ig.fp.model=${String((profile && profile.build && profile.build.model) || '').replace(/\s+/g, '_')}`);
   args.push(image,
     `androidboot.redroid_width=${w}`, `androidboot.redroid_height=${h}`,
     `androidboot.redroid_dpi=${dpi}`, `androidboot.redroid_fps=${fps}`);
-  if (b.gpuHost) args.push('androidboot.redroid_gpu_mode=host');
+  if (gpuHost) args.push('androidboot.redroid_gpu_mode=host');
   if (profile) for (const a of spoof.bootArgs(profile)) args.push(a);
   await dockerRunWithMacFallback(args, mac);
   setTimeout(() => run('adb', ['connect', `localhost:${port}`]).catch(() => {}), 6000);
@@ -399,6 +735,127 @@ async function createInstance(b) {
     if (await waitBoot(serial, 40)) await applySpoofLive(serial, profile).catch(() => {});
   }, 8000);
   return { name, port };
+}
+
+// ---------- container recreate (new BOOT props, /data kept) ----------
+// Rebuilds the container from an identity: new baked image when asked, new MAC,
+// display args derived from the NEW preset (keeping the old cmdline is how a
+// Pixel 6 once ended up on a 720x1280@280 panel), fresh boot props. /data, port
+// and memory/cpu caps are preserved — this is not a data wipe.
+async function recreateContainer(name, inst, profile, opts = {}) {
+  const insp = JSON.parse(await run('docker', ['inspect', name]))[0];
+  // A recreate rebuilds argv from scratch: running it on a coin-miner container
+  // used to drop `redroid.miner=1` and hand the mining phone an IG identity
+  // (baked image + ig.fp.seed), after which it showed up in the IG Creator.
+  fleet.assertNotMiner(name, (insp.Config && insp.Config.Labels) || {});
+  let img = insp.Config.Image;
+  // bake=true: derive an image carrying the identity props the cmdline cannot
+  // express (build.description / build.date have spaces). Default ON: the
+  // cmdline cannot carry them, so an un-baked recreate keeps the stock
+  // redroid description.
+  if (opts.bake !== false) {
+    const baked = await bake.bakeIdentityImage(String(img), profile, (m) => console.log('[bake] ' + m));
+    img = baked.image;
+  }
+  const portMatch = JSON.stringify(insp.HostConfig.PortBindings).match(/"HostPort":"(\d+)"/);
+  const port = portMatch ? +portMatch[1] : inst.port;
+  const dataSrc = (insp.Mounts.find(x => x.Destination === '/data') || {}).Source || inst.data;
+  const oldCmd = insp.Config.Cmd || [];
+  let keep = oldCmd.filter(a => /redroid_(width|height|dpi|fps|gpu_mode)/.test(a));
+  try {
+    const preset = presetFor(profile.build);
+    const g = preset && preset.width ? preset : null;
+    const w = (g && g.width) || (profile.build || {}).width;
+    const h = (g && g.height) || (profile.build || {}).height;
+    const dpi = (g && g.dpi) || (profile.build || {}).dpi;
+    const fps = Math.max(60, (g && g.fps) || (profile.build || {}).fps || 60);
+    if (w && h && dpi) {
+      keep = keep.filter(a => !/redroid_(width|height|dpi|fps)=/.test(a));
+      keep.push(`androidboot.redroid_width=${w}`, `androidboot.redroid_height=${h}`,
+                `androidboot.redroid_dpi=${dpi}`, `androidboot.redroid_fps=${fps}`);
+    }
+  } catch (e) {}
+  await run('docker', ['rm', '-f', name], { timeout: 60000 });
+  if (inst.serial) await run('adb', ['disconnect', inst.serial]).catch(() => {});
+  const startAfter = opts.start !== false;
+  const verb = startAfter ? ['run', '-itd'] : ['create'];
+  const args = [...verb, '--privileged', '--restart', 'unless-stopped', '--name', name, '--label', LABEL,
+    '-v', `${dataSrc}:/data`, '-p', `${port}:5555`, '__MAC__'];
+  // Rebuild the container the way it already was: dropping `--network` silently
+  // moved a `redroid-lan` device onto the default bridge (proxy relay + WARP
+  // reachability), and dropping `--device /dev/dri` turned a host-GPU device
+  // back into llvmpipe — both are visible to the page as a new fingerprint.
+  const netMode = String((insp.HostConfig && insp.HostConfig.NetworkMode) || '').trim();
+  if (netMode && !/^(default|bridge)$/.test(netMode)) args.push('--network', netMode);
+  for (const d of ((insp.HostConfig && insp.HostConfig.Devices) || [])) {
+    const hp = d && d.PathOnHost;
+    if (!hp || !/^\/[A-Za-z0-9_.\/-]+$/.test(hp)) continue;
+    const ip = d.PathInContainer;
+    args.push('--device', ip && ip !== hp ? `${hp}:${ip}` : hp);
+  }
+  // A container created before GPU host mode existed has no render node at all.
+  // Give it one, and flip the cmdline to host mode, on the next recreate.
+  const hadDri = /\/dev\/dri/.test(JSON.stringify((insp.HostConfig && insp.HostConfig.Devices) || []));
+  if (!hadDri && hasDri()) args.push('--device', '/dev/dri');
+  let gpuHost = keep.some(a => /redroid_gpu_mode=host/.test(a)) || (!hadDri && hasDri());
+  if (gpuHost && !keep.some(a => /redroid_gpu_mode=/.test(a))) keep.push('androidboot.redroid_gpu_mode=host');
+  // A software-rendered panel cannot fill 120 Hz; keep it at 60 rather than
+  // spending the guest's vCPUs on a frame rate nothing can draw.
+  if (!gpuHost) keep = keep.map(a => /redroid_fps=/.test(a) ? 'androidboot.redroid_fps=60' : a);
+  let rmac = profile.net.mac || inspectMac(insp) || spoof.vendorMac(profile);
+  if (isLocalMac(rmac) || !/^[0-9a-f]{2}(:[0-9a-fA-F]{2}){5}$/i.test(rmac)) {
+    rmac = spoof.vendorMac(profile);
+  }
+  profile.net.mac = rmac;
+  saveProfile(name, profile);
+  {
+    // Same floor as everywhere else: a recreate may raise limits, never lower.
+    const pd = perfDefaults();
+    const memMb = Math.max(pd.memMb, Math.round((insp.HostConfig.Memory || 0) / 1048576));
+    args.push('--memory', memMb + 'm', '--memory-swap', (memMb * 2) + 'm', '--memory-reservation', Math.round(memMb / 2) + 'm');
+    const cpusN = Math.max(pd.cpus, Math.round((insp.HostConfig.NanoCpus || 0) / 1e9));
+    args.push('--cpus', String(cpusN), '--cpu-shares', '1024');
+  }
+  args.push(img, ...keep);
+  claimIdentity(name, profile);
+  saveProfile(name, profile);
+  for (const a of spoof.bootArgs(profile)) if (!keep.includes(a)) args.push(a);
+  await dockerRunWithMacFallback(args, rmac);
+  // A fresh container means a fresh /dev tmpfs: the rc in the image recreates the
+  // WARP tun node at boot, and this covers an image baked before the rc existed.
+  setTimeout(() => armTun(name), 3000);
+  if (!startAfter) return { image: img, started: false, port };
+  const serial = `localhost:${port}`;
+  setTimeout(async () => {
+    if (await waitBoot(serial, 40)) {
+      await applySpoofLive(serial, profile).catch(() => {});
+      // /proc, wlan0, display, hostname: props cannot reach these and they are
+      // part of the fingerprint (a reset that leaves the old hostname is stale).
+      await realism.apply({ serial, container: name, profile }).catch(() => {});
+      await tuneLive(serial).catch(() => {});
+    }
+  }, 8000);
+  return { image: img, started: true, port, serial };
+}
+
+// One button: every app's data gone, the phone itself replaced, then a boot on
+// the new identity. Slower than the old SIM-only rotation (~2-3 min, the image
+// bake is most of it) but it is the only path that actually reads as new hardware.
+async function resetDevice(name, inst, opts = {}) {
+  if (!(inst.running && inst.adb)) throw new Error('instance must be running with adb online');
+  const wiped = await clearAllApps(inst.serial);
+  const profile = rotateIdentity(name, loadProfile(name));
+  // The ledger keeps the OLD ids for this name and would hand them back
+  // (`claimIdentity` only re-rolls a value that is unused), so drop the record
+  // first: a reset that reuses the previous IMEI/serial/ANDROID_ID is not a reset.
+  forgetIdentity(name);
+  claimIdentity(name, profile);
+  // Hostname is derived from ANDROID_ID: after the claim it must be re-derived,
+  // otherwise `android-<oldid>` survives on a device with a new id.
+  profile.net.hostname = '';
+  const saved = saveProfile(name, profile);
+  const r = await recreateContainer(name, inst, saved, { bake: opts.bake !== false, start: true });
+  return { wiped, profile: saved, ...r };
 }
 
 // ---------- apps ----------
@@ -469,7 +926,14 @@ async function postCreate(name, port, apps, profile) {
       const log = await applySpoofLive(serial, prof);
       const fails = log.filter(l => l.startsWith('!')).length;
       t.lines.push(fails ? `spoof applied with ${fails} warnings` : 'spoof applied');
+      // Props cannot change /proc, interfaces or the display mode.
+      const real = await realism.apply({ serial, container: name, profile: prof, log: m => t.lines.push(m) }).catch(() => null);
+      if (real && (real.proc.length || real.wlan.length || real.display.length || real.net.length)) {
+        t.lines.push('realism hardened');
+      }
     }
+    await armTun(name);
+    try { await tuneLive(serial); t.lines.push('tuned (no animations, capped background procs)'); } catch (e) {}
     for (const f of apps) {
       t.lines.push(`installing ${path.basename(f)}…`);
       try { await installFile({ serial }, f); t.lines.push(`✓ ${path.basename(f)}`); }
@@ -526,9 +990,135 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
     const m = req.method;
 
     if (seg[0] === 'miner') { const r = await miner.handle(req, res, url, seg); if (r !== false) return r; }
+    if (seg[0] === 'tun') {
+      // /dev/tun = the node every VpnService app (1.1.1.1 / WARP) needs.
+      // GET  -> per-instance node + whether the image boots with the symlink rc
+      // POST -> repair now (arm running containers, bake the rc into their images)
+      if (m === 'POST') {
+        const worse = await reconcileTun();
+        const out = await new Promise((resolve) => execFile(ctx.PYTHON_BIN, ['-m', 'emu.tun', 'repair'],
+          { cwd: ctx.ROOT_DIR, timeout: 180000, env: Object.assign({}, process.env, { PYTHONPATH: ctx.ROOT_DIR }) },
+          (err, stdout, stderr) => resolve({ log: String(stdout || stderr || '').trim(), error: err ? err.message : null })));
+        return json(res, 200, { ok: true, rearmed: worse, repair: out });
+      }
+      const names = await fleetContainers();
+      const rows = [];
+      for (const n of names) {
+        const node = await run('docker', ['exec', n, 'sh', '-c', '[ -e /dev/tun ]'], { timeout: 15000 })
+          .then(() => true).catch(() => false);
+        const image = String(await run('docker', ['inspect', '--format', '{{.Config.Image}}', n], { timeout: 15000 }).catch(() => '')).trim();
+        const rc = image ? String(await run('docker', ['image', 'inspect', '--format', '{{index .Config.Labels "ig.tun"}}', image], { timeout: 15000 }).catch(() => '')).trim() === '1' : false;
+        rows.push({ instance: n, image, node, image_rc: rc });
+      }
+      return json(res, 200, rows);
+    }
     if (seg[0] === 'instances' && seg.length === 1) {
       if (m === 'GET') return json(res, 200, await listInstances());
       if (m === 'POST') return json(res, 200, await createInstance(JSON.parse((await readBody(req, 1e6)).toString() || '{}')));
+    }
+    if (seg[0] === 'proxy') {
+      // Hold a proxy relay for one emulator (emu/proxy_hold.py): connect / disconnect from the instance card.
+      const py = (args) => new Promise((resolve) => {
+        execFile(ctx.PYTHON_BIN, ['-m', ...args], { cwd: ctx.ROOT_DIR, timeout: 60000, env: Object.assign({}, process.env, { PYTHONPATH: ctx.ROOT_DIR }) },
+          (err, out) => { try { resolve(JSON.parse(String(out || '').trim().split('\n').pop())); } catch (e) { resolve({ error: (err && err.message) || 'proxy helper failed' }); } });
+      });
+      if (m === 'GET') {
+        const [st, pool] = await Promise.all([py(['emu.proxy_hold', 'status']), py(['emu.proxy_pool', 'list'])]);
+        // `saved` lets the instance card prefill the editor with the proxy the
+        // profile will re-attach on restart.
+        const saved = {};
+        try {
+          for (const f of fs.readdirSync(PROFILES)) {
+            if (!f.endsWith('.json')) continue;
+            const name = f.slice(0, -5);
+            const prof = loadProfile(name);
+            if (prof && prof.proxy && prof.proxy.host) saved[name] = prof.proxy;
+          }
+        } catch (e) { /* profiles dir may not exist yet */ }
+        return json(res, 200, { holds: st.holds || [], pool: pool.proxies || [], saved });
+      }
+      const body = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
+      // `proxy` = manual spec typed in the instance card; `proxyId` = pool row.
+      const spec = body.proxy && typeof body.proxy === 'object' ? spoof.normalizeProxy(body.proxy) : null;
+      if (spec && spec.errors && spec.errors.length) return json(res, 400, { error: spec.errors[0] });
+      // `test` needs no device: it proves the credential upstream and shows the
+      // exit IP before anything is attached.
+      if (seg[1] === 'test' && m === 'POST') {
+        if (!spec) return json(res, 400, { error: 'proxy spec required' });
+        return json(res, 200, await py(['emu.proxy_relay', 'test', '--b64', b64(spec)]));
+      }
+      const serial = String(body.serial || '').replace(/[^\w.:-]/g, '');
+      if (!serial) return json(res, 400, { error: 'serial required' });
+      if (seg[1] === 'connect' && m === 'POST') {
+        const args = spec
+          ? ['emu.proxy_hold', 'connect', serial, '--b64', b64(spec)]
+          : ['emu.proxy_hold', 'connect', serial, String(body.proxyId || 'auto').replace(/[^\w-]/g, '')];
+        const out = await py(args);
+        // Persist on the container's profile so a restart re-attaches the SAME
+        // egress (a silent direct connection is an account-linking risk).
+        const pname = String(body.name || '').replace(/[^\w.-]/g, '');
+        if (out && out.connected && pname) {
+          const prof = loadProfile(pname);
+          if (prof) {
+            const clean = spec ? { kind: spec.kind, host: spec.host, port: spec.port,
+              user: spec.user, pass: spec.pass } : null;
+            prof.proxy = clean || { poolId: String(body.proxyId || 'auto') };
+            saveProfile(pname, prof);
+          }
+        }
+        return json(res, 200, out);
+      }
+      if (seg[1] === 'disconnect' && m === 'POST') {
+        const out = await py(['emu.proxy_hold', 'disconnect', serial]);
+        const pname = String(body.name || '').replace(/[^\w.-]/g, '');
+        if (pname) {
+          const prof = loadProfile(pname);
+          if (prof) { delete prof.proxy; saveProfile(pname, prof); }
+        }
+        return json(res, 200, out);
+      }
+    }
+    // ---------- fleet-wide RAM / CPU ("assign resources to everything") ----------
+    // `docker update` also works on stopped containers, so this is the single
+    // place that keeps the whole fleet on the same perf floor. GET reports what
+    // each container actually has plus the host-derived default; POST applies
+    // to every IG instance (or a named subset) without touching miners.
+    if (seg[0] === 'resources') {
+      const list = await listInstances();
+      if (m === 'GET') {
+        const rows = [];
+        for (const i of list) {
+          let mem = 0, cpus = 0, swap = 0;
+          try {
+            const out = await run('docker', ['inspect', '-f',
+              '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.MemorySwap}}', i.name], { timeout: 15000 });
+            [mem, cpus, swap] = String(out).trim().split(/\s+/).map(Number);
+          } catch (e) {}
+          rows.push({ name: i.name, running: i.running,
+            memMb: Math.round((mem || 0) / 1048576), cpus: cpus ? cpus / 1e9 : 0, swapMb: Math.round((swap || 0) / 1048576) });
+        }
+        return json(res, 200, { host: { memMb: hostMemMb(), cpus: hostCores(), dri: hasDri() },
+          defaults: perfDefaults(), instances: rows });
+      }
+      const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
+      const want = (Array.isArray(b.names) && b.names.length)
+        ? list.filter(i => b.names.map(String).includes(i.name)) : list;
+      const memMb = b.memory ? Math.max(512, Math.min(32768, parseInt(b.memory, 10) || 0)) : 0;
+      const cpusN = b.cpus ? Math.max(1, Math.min(32, parseFloat(b.cpus) || 0)) : 0;
+      if (!memMb && !cpusN) throw new Error('memory or cpus required');
+      if (!want.length) throw new Error('no instances matched');
+      const results = [];
+      for (const i of want) {
+        const args = ['update'];
+        if (memMb) args.push('--memory', `${memMb}m`, '--memory-swap', `${memMb * 2}m`, '--memory-reservation', `${Math.round(memMb / 2)}m`);
+        if (cpusN) args.push('--cpus', String(cpusN));
+        await run('docker', [...args, i.name], { timeout: 60000 })
+          .then(() => results.push({ name: i.name, ok: true }))
+          .catch(e => results.push({ name: i.name, ok: false, error: e.message.split('\n')[0] }));
+      }
+      return json(res, 200, { ok: results.every(r => r.ok), applied: results.filter(r => r.ok).length,
+        total: want.length, results,
+        note: [memMb ? `memory ${memMb}m (swap ${memMb * 2}m)` : '', cpusN ? `cpus ${cpusN}` : ''].filter(Boolean).join(' · ') });
     }
     if (seg[0] === 'library' && m === 'GET') return json(res, 200, await scanLibrary());
     if (seg[0] === 'images' && m === 'GET') return json(res, 200, await listImages());
@@ -536,7 +1126,8 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
       const binder = await run('lsmod').then(o => /binder_linux/.test(o)).catch(() => false);
       const tools = {};
       for (const t of ['docker', 'adb', 'scrcpy', 'unzip', 'lzip', 'git']) tools[t] = await run('which', [t]).then(() => true).catch(() => false);
-      return json(res, 200, { binder, tools, dataRoot: DATA_ROOT, mem: [os.totalmem(), os.freemem()], cpus: os.cpus().length, gapps: Object.keys(GAPPS), android: ANDROID_VERSIONS });
+      return json(res, 200, { binder, tools, dataRoot: DATA_ROOT, mem: [os.totalmem(), os.freemem()], cpus: os.cpus().length,
+        dri: hasDri(), defaults: perfDefaults(), gapps: Object.keys(GAPPS), android: ANDROID_VERSIONS });
     }
     if (seg[0] === 'build') {
       if (m === 'POST') return json(res, 200, startBuild(JSON.parse((await readBody(req, 1e6)).toString() || '{}')));
@@ -555,6 +1146,7 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
       // stock images always qualify; `force` also re-rolls baked ones so a fleet
       // of identical models can be diversified (except r1, kept as reference).
       const only = body.name ? String(body.name) : '';
+      if (only && fleet.isMinerName(only)) throw fleet.minerError(only);
       const todo = list.filter(i => !i.running && (!only || i.name === only) &&
         (force ? i.name !== 'r1' : /^redroid\/redroid:/.test(i.image)));
       const done = [], skipped = [];
@@ -579,14 +1171,28 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
           const insp = JSON.parse(await run('docker', ['inspect', i.name]))[0];
           const port = i.port;
           const dataSrc = (insp.Mounts.find(x => x.Destination === '/data') || {}).Source || i.data;
-          const keep = (insp.Config.Cmd || []).filter(a => /redroid_(width|height|dpi|fps|gpu_mode)/.test(a));
+          let keep = (insp.Config.Cmd || []).filter(a => /redroid_(width|height|dpi|fps|gpu_mode)/.test(a));
+          {
+            const g = presetFor(profile.build);
+            const w = (g && g.width) || profile.build.width;
+            const h = (g && g.height) || profile.build.height;
+            const dpi = (g && g.dpi) || profile.build.dpi;
+            const fps = Math.max(60, (g && g.fps) || profile.build.fps || 60);
+            if (w && h && dpi) {
+              keep = keep.filter(a => !/redroid_(width|height|dpi|fps)=/.test(a));
+              keep.push(`androidboot.redroid_width=${w}`, `androidboot.redroid_height=${h}`,
+                        `androidboot.redroid_dpi=${dpi}`, `androidboot.redroid_fps=${fps}`);
+            }
+          }
           const mem = insp.HostConfig.Memory, cpus = insp.HostConfig.NanoCpus;
           let mac = profile.net.mac || inspectMac(insp) || spoof.vendorMac(profile);
           if (isLocalMac(mac)) mac = spoof.vendorMac(profile);
           profile.net.mac = mac;
           saveProfile(i.name, profile);
           const args = ['create', '--privileged', '--restart', 'unless-stopped', '--name', i.name,
-            '--label', LABEL, '-v', `${dataSrc}:/data`, '-p', `${port}:5555`, '--mac-address', mac];
+            '--label', LABEL, '--label', `ig.fp.seed=${i.name}`, '--label',
+            `ig.fp.model=${String(profile.build.model || '').replace(/\s+/g, '_')}`,
+            '-v', `${dataSrc}:/data`, '-p', `${port}:5555`, '--mac-address', mac];
           if (mem > 0) args.push('--memory', `${Math.round(mem / 1048576)}m`);
           if (cpus > 0) args.push('--cpus', String(Math.round(cpus / 1e9)));
           args.push(baked.image, ...keep);
@@ -612,19 +1218,41 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
         const inst = await getInstance(name);
         await run('docker', ['rm', '-f', name]);
         if (inst.serial) await run('adb', ['disconnect', inst.serial]).catch(() => {});
-        if (url.searchParams.get('data') === '1' && inst.data.startsWith(DATA_ROOT)) fs.rmSync(inst.data, { recursive: true, force: true });
+        if (url.searchParams.get('data') === '1' && inst.data.startsWith(DATA_ROOT)) {
+          // The container writes /data as root, so a plain rm as the dashboard user hits EACCES: let a throwaway
+          // root container empty it first, then remove what is left.
+          await run('docker', ['run', '--rm', '-v', `${inst.data}:/d`, 'alpine:latest', 'sh',
+            '-c', 'rm -rf /d/* /d/.[!.]* 2>/dev/null; true'], { timeout: 120000 }).catch(() => {});
+          fs.rmSync(inst.data, { recursive: true, force: true });
+        }
         return json(res, 200, { ok: true });
       }
       const inst = await getInstance(name);
       if (m === 'POST' && ['start', 'stop', 'restart'].includes(act)) {
         if (act !== 'stop') await requireBinder();
+        if ((act === 'stop' || act === 'restart') && inst.serial) {
+          await new Promise((resolve) => {
+            execFile(ctx.PYTHON_BIN, ['-m', 'emu.proxy_hold', 'disconnect', inst.serial],
+              { cwd: ctx.ROOT_DIR, timeout: 15000, env: Object.assign({}, process.env, { PYTHONPATH: ctx.ROOT_DIR }) },
+              () => resolve());
+          });
+        }
         await run('docker', [act, name], { timeout: 60000 });
         if (act !== 'stop') {
+          setTimeout(() => armTun(name), 3000);
+          setTimeout(() => armTun(name), 15000);
           setTimeout(() => run('adb', ['connect', inst.serial]).catch(() => {}), 6000);
           // Re-apply LIVE spoof props after every (re)start — boot wipes setprops.
+          // Never auto-attach a proxy here; clear any stale proxy unless connected from the UI.
           const prof = loadProfile(name);
-          if (prof && act !== 'stop') setTimeout(async () => {
-            if (await waitBoot(inst.serial, 40)) await applySpoofLive(inst.serial, prof).catch(() => {});
+          setTimeout(async () => {
+            if (await waitBoot(inst.serial, 40)) {
+              if (prof) {
+                await applySpoofLive(inst.serial, prof).catch(() => {});
+                await realism.apply({ serial: inst.serial, container: name, profile: prof }).catch(() => {});
+              }
+              await tuneLive(inst.serial).catch(() => {});
+            }
           }, 12000);
         }
         return json(res, 200, { ok: true });
@@ -694,6 +1322,14 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
           bootOnly: ['ids.imei', 'ids.imei2', 'ids.serialno', 'build.*'],
         });
       }
+      if (m === 'POST' && act === 'realism') {
+        // Re-apply the surfaces props cannot reach (/proc, wlan0, display,
+        // hostname). Idempotent: safe to call after every boot.
+        const prof = loadProfile(name);
+        if (!prof) return json(res, 400, { error: 'no stored profile for ' + name });
+        const applied = await realism.apply({ serial: inst.serial, container: name, profile: prof });
+        return json(res, 200, { ok: true, applied });
+      }
       if (m === 'GET' && act === 'identity') {
         // Live truth, not the stored profile: this is what an SDK would read.
         if (!(inst.running && inst.adb)) return json(res, 200, { error: 'instance not running/connected' });
@@ -717,6 +1353,17 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
         const cmd = (inst.args || []).join(' ');
         const bootPending = bootWant.filter(a => !cmd.includes(a));
         return json(res, 200, { ok: true, log, bootPending, note: bootPending.length ? 'IMEI/build/serial need Recreate to take effect (LIVE props already applied).' : 'All LIVE props applied.' });
+      }
+      // "Wipe data": every user app's data (+ browsers / WebView / sdcard app data) cleared, device identity KEPT.
+      if (m === 'POST' && act === 'wipe') {
+        if (!(inst.running && inst.adb)) throw new Error('instance must be running with adb online');
+        const done = await wipeApps(inst.serial);
+        return json(res, 200, { ok: true, wiped: done.length, apps: done });
+      }
+      if (m === 'POST' && act === 'tune') {
+        const out = [await tuneContainer(name)];
+        if (inst.running && inst.adb) out.push(...await tuneLive(inst.serial));
+        return json(res, 200, { ok: true, log: out });
       }
       if (m === 'POST' && act === 'spoof-randomize') {
         const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
@@ -747,64 +1394,33 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
         const errs = spoof.validateProfile(profile);
         if (errs.length) throw new Error(errs[0]);
         saveProfile(name, profile);
-        const insp = JSON.parse(await run('docker', ['inspect', name]))[0];
-        let img = insp.Config.Image;
-        // bake=true: derive an image carrying the identity props the cmdline
-        // cannot express (build.description / build.date have spaces).
         // Default ON: the cmdline cannot carry build.description/build.date,
         // so an un-baked recreate leaves the stock redroid description.
         const wantBake = (b.bake === undefined ? true : (b.bake === true || b.bake === '1'));
-        if (wantBake) {
-          const baked = await bake.bakeIdentityImage(String(img), profile,
-            (m) => console.log('[bake] ' + m));
-          img = baked.image;
-        }
-        const portMatch = JSON.stringify(insp.HostConfig.PortBindings).match(/"HostPort":"(\d+)"/);
-        const port = portMatch ? +portMatch[1] : inst.port;
-        const dataSrc = (insp.Mounts.find(x => x.Destination === '/data') || {}).Source || inst.data;
-        const oldCmd = insp.Config.Cmd || [];
-        let keep = oldCmd.filter(a => /redroid_(width|height|dpi|fps|gpu_mode)/.test(a));
-        try {
-          const want = (profile.build || {});
-          const preset = (spoof.DEVICES || []).find(d => d.model === want.model || d.device === want.device);
-          if (preset && preset.width) {
-            keep = keep.filter(a => !/redroid_(width|height|dpi)=/.test(a));
-            keep.push(`androidboot.redroid_width=${preset.width}`,
-                      `androidboot.redroid_height=${preset.height}`,
-                      `androidboot.redroid_dpi=${preset.dpi}`);
-          }
-        } catch (e) {}
-        await run('docker', ['rm', '-f', name], { timeout: 60000 });
-        if (inst.serial) await run('adb', ['disconnect', inst.serial]).catch(() => {});
-        const startAfter = b.start !== false;
-        const verb = startAfter ? ['run', '-itd'] : ['create'];
-        const args = [...verb, '--privileged', '--restart', 'unless-stopped', '--name', name, '--label', LABEL,
-          '-v', `${dataSrc}:/data`, '-p', `${port}:5555`, '__MAC__'];
-        let rmac = profile.net.mac || inspectMac(insp) || spoof.vendorMac(profile);
-        if (isLocalMac(rmac) || !/^[0-9a-f]{2}(:[0-9a-fA-F]{2}){5}$/i.test(rmac)) {
-          rmac = spoof.vendorMac(profile);
-        }
-        profile.net.mac = rmac;
-        saveProfile(name, profile);
-        const mem = insp.HostConfig.Memory;
-        if (mem && mem > 0) args.push('--memory', `${Math.round(mem / 1048576)}m`);
-        const cpus = insp.HostConfig.NanoCpus;
-        if (cpus && cpus > 0) args.push('--cpus', String(Math.round(cpus / 1e9)));
-        args.push(img, ...keep);
-        claimIdentity(name, profile);
-        saveProfile(name, profile);
-        for (const a of spoof.bootArgs(profile)) if (!keep.includes(a)) args.push(a);
-        await dockerRunWithMacFallback(args, rmac);
-        if (!startAfter) {
-          return json(res, 200, { ok: true, started: false, image: img,
+        const r = await recreateContainer(name, inst, profile, { bake: wantBake, start: b.start !== false });
+        if (!r.started) {
+          return json(res, 200, { ok: true, started: false, image: r.image,
             note: 'Container redefined with the baked identity image (not started). Identity applies on next start.' });
         }
-        const serial = `localhost:${port}`;
-        setTimeout(async () => {
-          if (await waitBoot(serial, 40)) await applySpoofLive(serial, profile).catch(() => {});
-        }, 8000);
-        return json(res, 200, { ok: true, started: true, image: img,
+        return json(res, 200, { ok: true, started: true, image: r.image,
           note: 'Container recreated with new BOOT props; LIVE props re-apply after boot (~15s).' });
+      }
+      // One-button reset: every app's data gone + a brand-new phone identity.
+      // `new-identity` is kept as an alias so old callers (scripts, saved bulk
+      // actions) get the full reset instead of the old SIM-only rotation.
+      if (m === 'POST' && (act === 'reset' || act === 'new-identity')) {
+        const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
+        const r = await resetDevice(name, inst, { bake: b.bake !== false });
+        return json(res, 200, {
+          ok: true, reset: true,
+          wiped: r.wiped.done.length, apps: r.wiped.done.slice(0, 40),
+          failed: r.wiped.failed.slice(0, 10),
+          model: r.profile.build.model, image: r.image,
+          profile: r.profile,
+          note: 'All app data cleared (IG, browsers, WARP, GMS/GAID). New device identity '
+            + `${r.profile.build.model}: MAC / serial / IMEI / SIM / ANDROID_ID / fingerprint rotated. `
+            + 'Rebooted; LIVE props re-apply after boot (~15s).',
+        });
       }
       if (m === 'POST' && act === 'sms') {
         const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');

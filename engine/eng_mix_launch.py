@@ -587,17 +587,41 @@ class EngineLaunchMixin:
             # the same profile.  The major version follows the real bundled
             # Chromium; never pin an old Chrome number against a newer binary.
             _major = (self._chrome_full or "124.0.0.0").split(".")[0]
+            # A 393x852 touch viewport MUST carry the full mobile client-hint set.
+            # Three hints (ua/mobile/platform) left platform-version, model and
+            # arch/bitness at Chromium's desktop defaults — the server compares
+            # them against the UA and the viewport width, and they disagreed.
+            _hints = {
+                "Accept-Language": "en-US,en;q=0.9",
+                "sec-ch-ua": f'"Not=A?Brand";v="99", "Chromium";v="{_major}", "Google Chrome";v="{_major}"',
+                "sec-ch-ua-mobile": "?1",
+                "sec-ch-ua-platform": '"Android"',
+                "sec-ch-ua-platform-version": f'"{((self._device_ident or {}).get("android_version") or "14")}.0.0"',
+                "sec-ch-ua-model": f'"{((self._device_ident or {}).get("model") or "SM-S918B")}"',
+                "sec-ch-ua-arch": '""',
+                "sec-ch-ua-bitness": '""',
+                "sec-ch-ua-full-version": f'"{self._chrome_full or ("%s.0.0.0" % _major)}"',
+                "sec-ch-ua-full-version-list": f'"Not=A?Brand";v="99", "Chromium";v="{_major}", "Google Chrome";v="{_major}"',
+            }
+            try:
+                from .eng_stealth import client_hint_headers as _ch
+            except Exception:                                        # noqa: BLE001
+                try:
+                    from eng_stealth import client_hint_headers as _ch
+                except Exception:                                    # noqa: BLE001
+                    _ch = None
+            if _ch and self._device_ident:
+                _extra = {"major": _major, "is_mobile": True,
+                          "model": self._device_ident.get("model"),
+                          "android_version": self._device_ident.get("android_version"),
+                          "ua": ua, "platform": platform}
+                _hints.update(_ch(_extra))
             launch_kwargs.update(
                 screen={"width": viewport["width"], "height": viewport["height"]},
                 locale="en-US",
                 timezone_id=(self._device_ident or {}).get("timezone") or "America/New_York",
                 color_scheme="light",
-                extra_http_headers={
-                    "Accept-Language": "en-US,en;q=0.9",
-                    "sec-ch-ua": f'"Chromium";v="{_major}", "Not=A?Brand";v="24"',
-                    "sec-ch-ua-mobile": "?1",
-                    "sec-ch-ua-platform": '"Android"',
-                },
+                extra_http_headers=_hints,
             )
         # Nova parity (visible runs): Nova opens a plain Chrome window sized
         # 400x820 with --touch-events and scale 1.0 — no CDP device-metrics

@@ -45,7 +45,8 @@
 #emu-root .seg button.on{background:var(--panel2);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line2),0 4px 14px -6px rgba(0,0,0,.6)}\
 #emu-root .seg button.on[data-mode=miner]{box-shadow:inset 0 0 0 1px rgba(251,191,36,.45),0 4px 14px -6px rgba(251,191,36,.25)}\
 #emu-root .seg button.on[data-mode=miner] svg{color:var(--warn)}\
-#emu-root .cm-wrap{padding:22px 32px 60px;max-width:1280px;width:100%}\
+#emu-root .cm-wrap{padding:6px 8px 60px;max-width:none;width:100%}\
+#emu-root .mode-bar{padding:6px 8px 0}\
 #emu-root .cm-wrap .stats{margin-bottom:22px}\
 #emu-root .tile.y{--glow:rgba(251,191,36,.2)}\
 #emu-root .cm-sys{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:5px}\
@@ -67,7 +68,7 @@
   var PANE = '\
 <div class="cm-wrap">\
  <div class="top"><div><h1>Coin Miner</h1><div class="sub">Clean Android instances for mining apps — no identity spoofing, GApps optional</div></div>\
-  <div class="row" style="margin:0;flex-wrap:nowrap"><button class="b" onclick="EmuMiner.refresh(true)" title="Refresh">' + '<svg><use href="#emu-i-re"/></svg></button><button class="b pri" onclick="EmuMiner.openCreate()"><svg><use href="#emu-i-plus"/></svg>New miner instance</button></div></div>\
+  <div class="row" style="margin:0;flex-wrap:nowrap"><button class="b" onclick="EmuMiner.all(\'stop\')" title="Stop every miner">' + '<svg><use href="#emu-i-stop"/></svg>Stop all</button><button class="b" onclick="EmuMiner.all(\'start\')" title="Start every stopped miner">' + '<svg><use href="#emu-i-play"/></svg>Start all</button><button class="b" onclick="EmuMiner.refresh(true)" title="Refresh">' + '<svg><use href="#emu-i-re"/></svg></button><button class="b pri" onclick="EmuMiner.openCreate()"><svg><use href="#emu-i-plus"/></svg>New miner instance</button></div></div>\
  <div class="stats" id="cm-stats"></div>\
  <div class="cards" id="cm-insts"></div>\
 </div>\
@@ -94,29 +95,37 @@
 
   var gappsOn = false;
 
+  var shotTick = 0;
+  function memOf(i) {
+    var m = i.stats && i.stats.mem && i.stats.mem.match(/([\d.]+)\s*(\w+)\s*\/\s*([\d.]+)\s*(\w+)/);
+    if (!m) return null;
+    var mb = function (v, u) { return parseFloat(v) * (/G/i.test(u) ? 1024 : /K/i.test(u) ? 1 / 1024 : 1); };
+    return { used: mb(m[1], m[2]), cap: mb(m[3], m[4]) };
+  }
   function card(i) {
-    var live = i.running && i.adb;
-    var status = i.running ? (live ? 'online' : 'adb offline') : esc(i.status);
-    return '<div class="card inst ' + (i.running ? 'run' : '') + '">\
-     <div class="phone"><div class="scr">' + (live ? '<img id="cm-shot-' + esc(i.name) + '" alt="">' : (i.running ? 'connecting…' : 'powered off')) + '</div></div>\
-     <div>\
-      <div class="ih"><b>' + esc(i.name) + '</b><span class="badge ' + (i.running ? 'on' : '') + '">' + (live ? '<span class="live"></span>' : '') + status + '</span>' +
-      (i.gapps ? '<span class="badge g">GApps</span>' : '<span class="badge">Plain</span>') + '</div>\
-      <div class="kv"><span>Image</span><span class="mono">' + esc(i.image.replace('redroid/redroid:', '')) + '</span>\
-       <span>ADB</span><span class="mono">' + esc(i.serial || '—') + '</span>\
-       <span>Display</span><span class="mono">' + esc(i.display || '—') + '</span>\
-       <span>Usage</span><span class="mono">' + (i.stats ? esc(i.stats.cpu) + ' · ' + esc(i.stats.mem.split(' / ')[0]) : '—') + '</span></div>\
-      <div class="row">' + (i.running ?
-        '<button class="b pri sm" onclick="EmuMiner.scrcpy(\'' + esc(i.name) + '\')">' + ic('mon') + 'Open screen</button>\
-         <button class="b sm" onclick="EmuMiner.apps(\'' + esc(i.name) + '\')">' + ic('grid') + 'Apps</button>\
-         <button class="b sm" onclick="EmuMiner.installPreferred(\'' + esc(i.name) + '\')">' + ic('down') + 'Install Coinsta</button>\
-         <button class="b sm" onclick="EmuMiner.power(\'' + esc(i.name) + '\',\'restart\')">' + ic('re') + 'Restart</button>\
-         <button class="b sm" onclick="EmuMiner.power(\'' + esc(i.name) + '\',\'stop\')">' + ic('stop') + 'Stop</button>' :
-        '<button class="b pri sm" onclick="EmuMiner.power(\'' + esc(i.name) + '\',\'start\')">' + ic('play') + 'Start</button>') + '</div>\
-      <div class="grp"><span style="flex:1"></span><button class="b sm dng" onclick="EmuMiner.del(\'' + esc(i.name) + '\',0)">' + ic('trash') + 'Remove</button><button class="b sm dng" onclick="EmuMiner.del(\'' + esc(i.name) + '\',1)">+ data</button></div>' +
-      (i.task ? '<div class="task">' + i.task.lines.map(esc).join('<br>') + (i.task.done ? '' : ' <span class="live"></span>') + '</div>' : '') +
-      '<div class="cm-apps" id="cm-apps-' + esc(i.name) + '" hidden></div>\
-     </div></div>';
+    var live = i.running && i.adb, n = esc(i.name), mem = memOf(i);
+    var pct = mem ? Math.min(100, Math.round(mem.used / mem.cap * 100)) : 0;
+    var state = live ? 'online' : (i.running ? 'adb offline' : 'stopped');
+    return '<div class="card inst2 ' + (live ? 'run' : i.running ? 'wait' : 'off') + '">\
+     <span class="state ' + (live ? 'on' : i.running ? 'wait' : '') + '"><i></i>' + state + '</span>\
+     <div class="thumb"' + (live ? ' onclick="EmuMiner.scrcpy(\'' + n + '\')" title="Open screen"' : '') + '>' +
+       (live ? '<img id="cm-shot-' + n + '" alt="">' : '<span>' + (i.running ? 'connecting…' : 'powered off') + '</span>') + '</div>\
+     <div class="meta"><b>' + n + '</b><span class="mdl">' + (i.gapps ? 'GAPPS' : 'PLAIN') + '</span></div>\
+     <div class="sub mono">' + esc(i.serial || '—') + ' · ' + esc(i.display || '—') + '</div>\
+     <div class="use"><div class="bar"><i class="' + (pct > 85 ? 'hot' : '') + '" style="width:' + pct + '%"></i></div>\
+       <span class="mono">' + (mem ? Math.round(mem.used) + ' MB' : '—') + ' · ' + (i.stats ? esc(i.stats.cpu) : '—') + '</span></div>\
+     <div class="acts">' + (i.running
+        ? '<button class="b sm stop" onclick="EmuMiner.power(\'' + n + '\',\'stop\')">' + ic('stop') + 'Stop</button>'
+        : '<button class="b sm go" onclick="EmuMiner.power(\'' + n + '\',\'start\')">' + ic('play') + 'Start</button>') +
+       '<button class="b sm" ' + (live ? '' : 'disabled') + ' onclick="EmuMiner.installPreferred(\'' + n + '\')">' + ic('down') + 'Coinsta</button>\
+        <button class="b sm" ' + (live ? '' : 'disabled') + ' onclick="EmuMiner.scrcpy(\'' + n + '\')">' + ic('mon') + 'Screen</button>\
+        <details class="more"><summary class="b sm ic" title="More">⋯</summary><div class="menu">\
+          <button onclick="EmuMiner.del(\'' + n + '\',0)" class="dng">Remove</button>\
+          <button onclick="EmuMiner.del(\'' + n + '\',1)" class="dng">Remove + data</button></div></details></div>\
+     <div class="acts2">' + (i.running ? '<button onclick="EmuMiner.power(\'' + n + '\',\'restart\')">' + ic('re') + 'Restart</button>\
+        <button onclick="EmuMiner.apps(\'' + n + '\')">' + ic('grid') + 'Apps</button>' : '') + '</div>' +
+     (i.task && !i.task.done ? '<div class="task">' + esc(i.task.lines[i.task.lines.length - 1] || '') + ' <span class="live"></span></div>' : '') +
+     '<div class="cm-apps" id="cm-apps-' + n + '" hidden></div></div>';
   }
 
   function refresh(force) {
@@ -139,8 +148,9 @@
       $('insts').innerHTML = list.length ? list.map(card).join('') :
         '<div class="empty" style="grid-column:1/-1">' + ic('coin') + '<div><b>No miner instances yet</b></div><div class="muted">Create a clean Android instance and Coinsta gets installed automatically.</div><div class="row" style="justify-content:center;margin-top:14px"><button class="b pri" onclick="EmuMiner.openCreate()">' + ic('plus') + 'New miner instance</button></div></div>';
       Object.keys(openApps).forEach(function (id) { var el = root.querySelector('#' + id); if (el) { el.innerHTML = openApps[id]; el.hidden = false; } });
-      list.filter(function (i) { return i.running && i.adb; }).forEach(function (i) {
-        var el = $('shot-' + i.name); if (el) el.src = '/api/emu/miner/instances/' + encodeURIComponent(i.name) + '/screenshot?t=' + Date.now();
+      shotTick = (shotTick + 1) % 3;                       // screenshots are ~650 KB each: every 3rd refresh
+      if (shotTick === 1) list.filter(function (i) { return i.running && i.adb; }).forEach(function (i, k) {
+        setTimeout(function () { var el = $('shot-' + i.name); if (el) el.src = '/api/emu/miner/instances/' + encodeURIComponent(i.name) + '/screenshot?t=' + Date.now(); }, k * 400);
       });
     }).catch(function (e) { toast(e.message, 'bad'); });
   }
@@ -185,6 +195,13 @@
   }
 
   function power(n, a) { return act(function () { return api('instances/' + encodeURIComponent(n) + '/' + a, 'POST'); }, { start: 'Starting', stop: 'Stopped', restart: 'Restarting' }[a]); }
+  function all(kind) {
+    var want = insts.filter(function (i) { return kind === 'stop' ? i.running : !i.running; });
+    if (!want.length) return toast(kind === 'stop' ? 'No running miners' : 'No stopped miners', 'bad');
+    if (kind === 'stop' && !confirm('Stop ' + want.length + ' miner instance(s)? Mining pauses until you start them again.')) return;
+    return Promise.all(want.map(function (i) { return api('instances/' + encodeURIComponent(i.name) + '/' + kind, 'POST').catch(function (e) { toast(e.message, 'bad'); }); }))
+      .then(function () { toast((kind === 'stop' ? 'Stopped ' : 'Starting ') + want.length, 'ok'); return refresh(true); });
+  }
   function scrcpy(n) { return act(function () { return api('instances/' + encodeURIComponent(n) + '/scrcpy', 'POST'); }, 'Opening scrcpy'); }
   function del(n, d) { if (!confirm('Remove ' + n + (d ? ' AND delete its data' : '') + '?')) return; return act(function () { return api('instances/' + encodeURIComponent(n) + '?data=' + d, 'DELETE'); }, 'Removed'); }
   function installPreferred(n) {
@@ -248,7 +265,7 @@
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeCreate(); });
 
     window.EmuMiner = { refresh: refresh, openCreate: openCreate, closeCreate: closeCreate, create: create, pickSys: pickSys,
-      power: power, scrcpy: scrcpy, del: del, installPreferred: installPreferred, apps: apps, launch: launch };
+      power: power, all: all, scrcpy: scrcpy, del: del, installPreferred: installPreferred, apps: apps, launch: launch };
 
     setInterval(function () { if (visible()) refresh(); }, 10000);
     window.addEventListener('hashchange', function () { setTimeout(function () { if (visible()) refresh(); }, 80); });

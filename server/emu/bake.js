@@ -82,6 +82,27 @@ function identityKeys(profile) {
     'ro.product.device': device,
     'ro.product.name': b.product || device,
     'ro.build.product': device,
+    // Coherence surface: board/platform/chipname/first_api_level/vendor patch
+    // are what a getprop loop compares against the fingerprint. Baking them
+    // (not only passing them on the cmdline) survives `--restart` and any
+    // future recreate that forgets an argument.
+    'ro.product.board': b.board || device,
+    'ro.build.board': b.board || device,
+    'ro.board.platform': b.platform,
+    'ro.chipname': b.chipname,
+    'ro.hardware.chipname': b.chipname,
+    'ro.soc.manufacturer': b.socManufacturer,
+    'ro.soc.model': b.socModel,
+    'ro.bootloader': b.bootloader,
+    'ro.baseband': b.baseband,
+    'ro.boot.baseband': b.baseband,
+    'ro.product.first_api_level': b.firstApiLevel,
+    'ro.vendor.product.first_api_level': b.firstApiLevel,
+    'ro.vendor.build.security_patch': b.vendorPatch || b.securityPatch,
+    'ro.config.low_ram': 'false',
+    'ro.boot.verifiedbootstate': 'green',
+    'ro.boot.flash.locked': '1',
+    'ro.boot.veritymode': 'enforcing',
   };
   // Per-partition mirrors (ro.product.<p>.model, ro.<p>.build.fingerprint, …)
   for (const part of PARTITIONS) {
@@ -160,6 +181,41 @@ async function imageExists(tag) {
   }
 }
 
+// Redroid's init creates only /dev/net/tun; the 1.1.1.1 / WARP app opens
+// /dev/tun. /dev is a container tmpfs, so the node exists only if init makes it
+// on every boot — an image that lacks this rc boots WARP into
+// "There was a problem connecting to WARP" (verified live 2026-11-12).
+const TUN_RC_PATH = '/vendor/etc/init/zz-tun.rc';
+const TUN_RC = 'on boot\n    symlink /dev/net/tun /dev/tun\n';
+
+// Bake the rc into an image that was committed before the rc existed: create
+// (never boot), copy the file in, commit on top. ~ms, and /data is a volume so
+// nothing of the guest leaks into the layer.
+async function ensureTunRc(image, log = () => {}) {
+  let labelled = '';
+  try {
+    labelled = String(await run('docker', ['image', 'inspect', image, '--format',
+      '{{index .Config.Labels "ig.tun"}}'], 30000)).trim();
+  } catch (e) { return image; }
+  if (labelled === '1') return image;
+  const name = `tunrc_${Date.now()}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emu-tun-'));
+  try {
+    const local = path.join(dir, 'zz-tun.rc');
+    fs.writeFileSync(local, TUN_RC);
+    await run('docker', ['create', '--name', name, image], 120000);
+    await run('docker', ['cp', local, `${name}:${TUN_RC_PATH}`], 60000);
+    await run('docker', ['commit', '--change', 'LABEL ig.tun=1', name, image], 300000);
+    log(`bake: ${image} got ${TUN_RC_PATH}`);
+  } catch (e) {
+    log(`bake: tun rc repair failed for ${image} (${e.message.split('\n')[0]})`);
+  } finally {
+    await run('docker', ['rm', '-f', name], 60000).catch(() => {});
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+  }
+  return image;
+}
+
 /**
  * Bake (or reuse) an identity image. Returns { image, cached, log }.
  * `log` is a callback for streaming progress to the dashboard.
@@ -168,6 +224,7 @@ async function bakeIdentityImage(baseImage, profile, log = () => {}) {
   const tag = imageTagFor(profile);
   if (await imageExists(tag)) {
     log(`bake: reusing ${tag}`);
+    await ensureTunRc(tag, log);
     return { image: tag, cached: true };
   }
   const keys = identityKeys(profile);
@@ -203,8 +260,16 @@ async function bakeIdentityImage(baseImage, profile, log = () => {}) {
       log(`bake: patched ${file}`);
     }
     if (!patchedFiles) log('bake: nothing to patch (image already carries this identity)');
+    // /dev/tun for WARP/VpnService: /dev is a container tmpfs, so the node has to
+    // come from init at every boot. New file => `docker cp` is safe here (the
+    // in-place rule only protects the build.prop inode/label).
+    const rcLocal = path.join(tmp, 'zz-tun.rc');
+    fs.writeFileSync(rcLocal, TUN_RC);
+    await run('docker', ['cp', rcLocal, `${name}:${TUN_RC_PATH}`], 60000)
+      .catch((e) => log(`bake: tun rc failed (${e.message.split('\n')[0]})`));
     await run('docker', ['commit',
       '--change', 'LABEL emu.baked=1',
+      '--change', 'LABEL ig.tun=1',
       '--change', `LABEL emu.base=${realBase}`,
       // a space in the value breaks docker's --change parser ('can't find = in "6"')
       '--change', `LABEL emu.model=${String((profile.build || {}).model || '').replace(/\s+/g, '_')}`,

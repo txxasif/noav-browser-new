@@ -383,7 +383,7 @@ def run_single_meta_cycle(slot_id: int, is_headless: bool = False, mail_provider
         "detail": "Launching anti-detect browser context...",
     })
 
-    # Wait here while a NordVPN swap is queued (no-op unless NORD_ROTATE=1). Must sit
+    # Wait here while a VPN swap is queued (no-op unless NORD_ROTATE/PROTON_ROTATE=1). Must sit
     # right before the try: finish_cycle() below is what releases this slot.
     vpn_rotate.enter_cycle(log=print)
     try:
@@ -881,7 +881,7 @@ def main():
     parser.add_argument("--target", type=int, default=0, help="Target total accounts to create (0 = unlimited)")
     parser.add_argument("--delay", type=int, default=4, help="Delay in seconds between cycles")
     parser.add_argument("--headless", action="store_true", help="Run in headless browser mode")
-    parser.add_argument("--mail", type=str, default="mailfish", choices=("mailtd", "mailfish", "mailcf", "grabmail", "tmailor", "yamin"), help="Mailbox provider tried first (mailfish, mailtd, grabmail, mailcf or yamin; the others are fallbacks; default mailfish)")
+    parser.add_argument("--mail", type=str, default="mailfish", choices=("mailtd", "mailfish", "mailcf", "grabmail", "priyo", "tmailor", "yamin"), help="Mailbox provider tried first (mailfish, mailtd, grabmail, mailcf or yamin; the others are fallbacks; default mailfish)")
     parser.add_argument("--captcha", type=str, default="extension", choices=Urls.CAPTCHA_MODES, help="Captcha solving mode")
     parser.add_argument("--mode", type=str, default="meta", choices=["meta", "meta-ig", "meta-only"], help="Creation mode: Meta account only, or Meta + Instagram join")
     parser.add_argument("--coupled", action="store_true",
@@ -924,6 +924,12 @@ def main():
                         help="Stagger initial slot launches in milliseconds (does not reduce Parallel)")
     parser.add_argument("--nord-rotate", action="store_true",
                         help="Rotate the NordVPN server on IP blocks (needs Parallel=1)")
+    parser.add_argument("--proton-rotate", action="store_true",
+                        help="Rotate the ProtonVPN server on IP blocks (needs Parallel=1). "
+                             "Cannot be combined with --nord-rotate: one tunnel at a time.")
+    parser.add_argument("--vpn-country", type=str, default=None,
+                        help="Limit the VPN rotate pool to these ISO-2 country codes, comma "
+                             "separated (e.g. TG). The dashboard sends the Add-number ranges' country.")
 
     args = parser.parse_args()
     # Read by run_cookie_cycle._run_pool_drain_cycle (no signature plumbing).
@@ -936,8 +942,22 @@ def main():
         os.environ["IG_API_MOCK"] = "1"
 
     concurrency = _safe_concurrency(args.concurrency)
+    if args.nord_rotate and args.proton_rotate:
+        parser.error("--nord-rotate and --proton-rotate cannot be combined (one system-wide tunnel)")
     if args.nord_rotate:
         os.environ["NORD_ROTATE"] = "1"
+        os.environ["VPN_PROVIDER"] = "nord"
+    elif args.proton_rotate:
+        os.environ["PROTON_ROTATE"] = "1"
+        os.environ["VPN_PROVIDER"] = "proton"
+    vpn_countries = ",".join(dict.fromkeys(
+        c.strip().upper() for c in str(args.vpn_country or "").split(",")
+        if len(c.strip()) == 2 and c.strip().isalpha()))
+    if vpn_countries:
+        os.environ["VPN_COUNTRY"] = vpn_countries
+    if args.nord_rotate or args.proton_rotate:
+        from core import vpn_rotate
+        vpn_rotate.prepare(log=print)  # says which provider/pool is live, or why it is off
     target = max(0, args.target)
     delay = max(1, args.delay)
     headless = args.headless

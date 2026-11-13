@@ -188,6 +188,30 @@ class CaptchaMixin:
                 break
         return True
 
+    def _clear_popups(self, page, rounds: int = 3) -> bool:
+        """Popups that land on top of ANY step: "Save your login info?" (-> Not now) and the EU cookie choice.
+        The text under a modal still looks like the previous screen, and a popup appearing even counts as the page
+        "changing" for the settle-waits — so every wait must clear them, or the next step runs behind the modal."""
+        did = False
+        for _ in range(rounds):
+            try:
+                if self._dismiss_save_login_info(page) or self._dismiss_cookie_choice(page):
+                    did = True
+                    continue
+            except Exception:
+                pass
+            break
+        return did
+
+    def _poll_checkpoint_settled(self, page, timeout=10):
+        """Engine wait, then clear whatever popup arrived while waiting (see _clear_popups)."""
+        parent = getattr(super(), "_poll_checkpoint_settled", None)
+        if parent is not None:
+            parent(page, timeout=timeout)
+        else:
+            page.wait_for_timeout(1000)
+        self._clear_popups(page)
+
     def _dismiss_save_login_info(self, page) -> bool:
         """Dismiss the 'Save your login info?' modal on auth.meta.com.
 
@@ -228,21 +252,40 @@ class CaptchaMixin:
 
         self.log('[💾] "Save your login info?" dialog detected — dismissing…')
 
-        # 1. Try Playwright locators for Save or Not now
-        for btn_text in ("Save", "Not now", "Spara", "Inte nu"):
-            for sel in (
-                f'button:has-text("{btn_text}")',
-                f'div[role="button"]:has-text("{btn_text}")',
-                f'span:has-text("{btn_text}")',
+        # 1. "Not now" only (never "Save"), matched by EXACT text. The old loop tried "Save" first with
+        # has-text() substring selectors, which matched the dialog's own heading ("Save your login info?"):
+        # it clicked the heading, reported success and the dialog stayed up forever.
+        def _prompt_gone() -> bool:
+            for _ in range(6):
+                try:
+                    page.wait_for_timeout(500)
+                    if not bool(page.evaluate("() => (document.body ? document.body.innerText : '').toLowerCase().includes('save your login info')")):
+                        return True
+                except Exception:
+                    return True
+            return False
+
+        for btn_text in ("Not now", "Inte nu"):
+            for loc_fn in (
+                lambda t=btn_text: page.get_by_role("button", name=t, exact=True),
+                lambda t=btn_text: page.locator(f'[role="button"]:text-is("{t}")'),
+                lambda t=btn_text: page.get_by_text(t, exact=True),
             ):
                 try:
-                    loc = page.locator(sel)
+                    loc = loc_fn()
                     for i in range(loc.count()):
                         btn = loc.nth(i)
-                        if btn.is_visible():
+                        if not btn.is_visible():
+                            continue
+                        try:
                             btn.click(timeout=3000, delay=50)
+                        except Exception:
+                            box = btn.bounding_box()           # styled div: a real mouse click at its centre
+                            if not box:
+                                continue
+                            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                        if _prompt_gone():
                             self.log(f'[💾] Clicked "{btn_text}" on save login prompt.')
-                            time.sleep(1.0)
                             return True
                 except Exception:
                     pass
@@ -253,7 +296,7 @@ class CaptchaMixin:
                 res = page.evaluate("""() => {
                     const isTarget = (t) => {
                         const s = (t || '').trim().toLowerCase();
-                        return s === 'save' || s === 'not now' || s === 'spara' || s === 'inte nu';
+                        return s === 'not now' || s === 'inte nu';
                     };
                     const dialogs = document.querySelectorAll('[role="dialog"], [aria-modal="true"], div');
                     for (const d of dialogs) {
@@ -1463,6 +1506,9 @@ class CaptchaMixin:
                     self.log('<font color="#00FF00"><b>[✔] Meta human verification cleared.</b></font>')
                     self._maybe_accept_meta_terms(p)
                     self._wait_meta_provisioned(p, timeout=45)
+                    if self._has_human_check(p):
+                        self.log('[🛡️] Still on a human check after provisioning — another pass.')
+                        continue
                     return True
             if (not self._has_human_check(p) and not self._needs_meta_relogin(p)
                     and ("/checkpoint" not in _path)
@@ -1472,6 +1518,9 @@ class CaptchaMixin:
                 self.log('<font color="#00FF00"><b>[✔] Meta human verification cleared.</b></font>')
                 self._maybe_accept_meta_terms(p)
                 self._wait_meta_provisioned(p, timeout=45)
+                if self._has_human_check(p):
+                    self.log('[🛡️] Still on a human check after provisioning — another pass.')
+                    continue
                 return True
             p.wait_for_timeout(3000)
         self.log('[⚠️] Meta human verification still pending.')
@@ -1547,6 +1596,15 @@ class CaptchaMixin:
         for an extension that headless shell can never load, before
         falling back to Audio STT anyway.
         """
+        # "Upload a verification selfie" is itself in _HUMAN_TEXTS, so this
+        # monitor could NEVER succeed while the selfie screen is up: it spun
+        # its whole cap (60s) and only then let _meta_selfie_checkpoint
+        # upload. Hand the page straight to the selfie leg instead.
+        if self._selfie_screen_up(page):
+            if not getattr(self, "_selfie_handoff_logged", False):
+                self._selfie_handoff_logged = True
+                self.log('[🧩] Selfie screen up — captcha monitor skipped (upload leg takes it).')
+            return True
         if not self._extension_active():
             self.log("[🧩] Visual AI extension not active in this browser context.")
             return False
@@ -1859,6 +1917,41 @@ class CaptchaMixin:
                 continue
         return out
 
+    def _selfie_screen_up(self, page) -> bool:
+        """True while the "Upload a verification selfie" checkpoint is showing.
+
+        Cheap pre-check so no caller burns its own cap on a screen that is
+        waiting for an upload, not for a captcha solve.
+        """
+        try:
+            return bool(page.get_by_text("Upload a verification selfie",
+                                         exact=False).first.is_visible())
+        except Exception:
+            return False
+
+    def _selfie_already_attached(self, page) -> bool:
+        """True when the checkpoint already HOLDS an image ("Selected photo <name>").
+
+        Meta unmounts the ``input[type=file]`` once a file is picked, so every
+        re-upload strategy fails on a screen that already shows the photo —
+        that is what logged "no file input accepted the image" while the UI
+        clearly displayed the picture, and each failed retry burned the 4s
+        input wait plus the chooser timeouts. A rejection notice ("couldn't
+        process" / "try again" / "upload a different") means the image must be
+        REPLACED, so it never counts as attached.
+        """
+        try:
+            body = (page.evaluate(
+                "() => (document.body && document.body.innerText) || ''") or "").lower()
+        except Exception:
+            return False
+        for bad in ("couldn't process", "couldn't upload", "cannot upload",
+                    "wasn't uploaded", "not accepted", "try again",
+                    "upload a different", "choose a different", "different photo"):
+            if bad in body:
+                return False
+        return "selected photo" in body
+
     def _upload_selfie(self, page):
         """Send the selfie to the checkpoint. True once the browser has attached
         the file to a real file input, the page's file chooser, or CDP.
@@ -1867,12 +1960,50 @@ class CaptchaMixin:
         it waits for Continue (_wait_selfie_continue) and checks the prompt
         cleared. Returning False here is reserved for "no path accepted the file".
         """
+        # Already attached: the file input is gone and re-setting it can never
+        # fire another change event. Report the truthful state instead of
+        # hunting for an input that no longer exists.
+        if self._selfie_already_attached(page):
+            self.log('[🖼️] Selfie already attached — waiting for Meta to enable Continue.')
+            return True
         path = self._selfie_path()
+        self._selfie_attempts = getattr(self, "_selfie_attempts", 0) + 1
+        if self._selfie_attempts > 1:
+            # Retry: a different image. Meta rejects some images outright, and re-sending the rejected one
+            # (what this loop used to do) can never clear the checkpoint.
+            try:
+                from ai_config import get_random_selfie
+                for _ in range(6):
+                    cand = get_random_selfie()
+                    if cand and os.path.exists(cand) and cand != path:
+                        path = cand
+                        self.selfie_path = cand
+                        break
+            except Exception:
+                pass
         if not path:
             self.log('[⚠️] No selfie image found — put "selfie.png" next to run.py '
                      'or images in selfies/.')
             return False
         name = os.path.basename(path)
+
+        # After a rejected upload Meta swaps the dropzone for a result screen ("couldn't process / try
+        # again"): press its own retry control so a file input exists again before we upload.
+        if self._selfie_attempts > 1 and not self._selfie_file_inputs(page, per_frame=1):
+            for label in ("Try again", "Upload again", "Upload a different", "Choose a different",
+                          "Upload new", "Retake", "Start over", "Try another"):
+                try:
+                    loc = page.get_by_text(label, exact=False).last
+                    if loc.count() and loc.is_visible():
+                        try:
+                            loc.click(timeout=3000)
+                        except Exception:
+                            loc.evaluate("el => el.click()")
+                        self.log(f'[🖼️] Selfie retry control "{label}" pressed.')
+                        page.wait_for_timeout(1500)
+                        break
+                except Exception:
+                    continue
 
         # The React dropzone mounts a beat after the heading: wait up to ~4s.
         for _ in range(8):
@@ -1937,11 +2068,15 @@ class CaptchaMixin:
         except Exception:
             pass
 
-        self.log('[⚠️] Selfie upload failed — no file input accepted the image. '
-                 'Meta may have changed the checkpoint UI; upload manually in the window.')
+        try:
+            seen = " ".join((page.inner_text("body") or "").split())[:200]
+        except Exception:
+            seen = "?"
+        self.log('[⚠️] Selfie upload failed — no file input accepted the image '
+                 f'(attempt {self._selfie_attempts}; page: {seen!r}).')
         return False
 
-    def _wait_selfie_continue(self, page, timeout=30) -> bool:
+    def _wait_selfie_continue(self, page, timeout=12) -> bool:
         """Wait until Meta enables Continue after processing the selfie, then click it.
 
         Meta enables Continue only once the image is processed, several seconds
@@ -1982,6 +2117,9 @@ class CaptchaMixin:
         uploaded_ever = False
         last_attempt = 0.0
         first_attempt_done = False
+        self._selfie_stuck = 0
+        self._selfie_give_up = False
+        self._selfie_handoff_logged = False
 
         def _cleared() -> bool:
             """True once the selfie prompt is gone — i.e. the checkpoint PASSED."""
@@ -1993,8 +2131,13 @@ class CaptchaMixin:
 
         while time.time() < end and self.w.is_running:
             try:
-                if page.get_by_text("Upload a verification selfie",
-                                    exact=False).first.is_visible():
+                # The heading can serve TWO roles: "waiting for an upload" and
+                # (once the photo is attached) "waiting for Meta to enable
+                # Continue". Only the first one is ours to drive — after a
+                # give-up the checkpoint leg below clicks Continue instead.
+                if (not self._selfie_give_up
+                        and page.get_by_text("Upload a verification selfie",
+                                             exact=False).first.is_visible()):
                     saw_selfie = True
                     # Attempt IMMEDIATELY the first time (no 5s throttle), then
                     # retry every 5s so a single transient miss can't wedge.
@@ -2005,8 +2148,12 @@ class CaptchaMixin:
                         uploaded = bool(self._upload_selfie(page))
                         uploaded_ever = uploaded_ever or uploaded
                     if uploaded:
-                        self._wait_selfie_continue(page, timeout=30)
-                        self._poll_checkpoint_settled(page, timeout=8)
+                        # Meta enables Continue a few seconds after it processes
+                        # the image; 30s was dead air on every pass. A click that
+                        # landed settles fast, an unclicked one is not worth 8s.
+                        clicked = self._wait_selfie_continue(page, timeout=12)
+                        if clicked:
+                            self._poll_checkpoint_settled(page, timeout=3)
                         # 'uploaded' only means a file was SENT. Confirm the
                         # checkpoint actually advanced before believing it —
                         # otherwise we drive an unverified account onward and
@@ -2022,6 +2169,19 @@ class CaptchaMixin:
                             self._wait_meta_provisioned(page, timeout=45)
                         else:
                             uploaded = False
+                            stuck = getattr(self, "_selfie_stuck", 0) + 1
+                            self._selfie_stuck = stuck
+                            if stuck >= 2:
+                                # Photo IS attached but Meta never enables
+                                # Continue. Re-uploading cannot fix that (the
+                                # file input is unmounted after an attach) — it
+                                # only repeated the chooser timeouts and logged
+                                # a false "no file input accepted the image".
+                                # Stop driving the upload; the checkpoint leg
+                                # below clicks Continue cheaply from now on.
+                                self._selfie_give_up = True
+                                self.log('[🖼️] Selfie attached but Continue never '
+                                         'enabled — switching to the checkpoint leg.')
                         continue
                     else:
                         page.wait_for_timeout(1500)
@@ -2034,7 +2194,7 @@ class CaptchaMixin:
             # PC post-OTP photo checkpoint: generic file-input variant of the
             # selfie screen (no "Upload a verification selfie" text).
             try:
-                if self._try_image_upload_if_present(page):
+                if not self._selfie_give_up and self._try_image_upload_if_present(page):
                     saw_selfie = True
                     uploaded = True
                     uploaded_ever = True
@@ -2057,7 +2217,10 @@ class CaptchaMixin:
                         clicked = self._click_checkpoint_action(page, "Continue", timeout=3000)
                     if not clicked:
                         self._try_click(page, "Continue", timeout=4000)
-                    self._poll_checkpoint_settled(page, timeout=10)
+                    # Nothing will move on the selfie screen until the file is
+                    # attached, so a 10s settle there is pure dead air.
+                    self._poll_checkpoint_settled(
+                        page, timeout=1 if self._selfie_screen_up(page) else 10)
                     continue
                 if _meta_ip_blocked(page):
                     raise MetaCheckpointBlocked(
@@ -2127,6 +2290,31 @@ class CaptchaMixin:
         deadline = _t.time() + max(15, int(timeout or 90))
         lang_first_seen = None
         while _t.time() < deadline:
+            self._clear_popups(page)
+            # Meta can put a SECOND "Confirm you're human" page in front of the provisioning (seen live in the
+            # EU flow, right after the cookie-choice page). Waiting on the URL alone sat through it, timed out,
+            # and the account was saved while still behind the checkpoint. Solve it, then carry on waiting.
+            if not getattr(self, "_prov_fixing", False):
+                try:
+                    behind_check = self._has_human_check(page)
+                except Exception:
+                    behind_check = False
+                if behind_check:
+                    self._prov_fixing = True               # _meta_selfie_checkpoint ends in this same wait
+                    try:
+                        self.log('[🛡️] Another human check appeared while Meta was provisioning — solving it…')
+                        self._dismiss_cookie_choice(page)
+                        self._try_click(page, "Continue", timeout=6000)
+                        self._poll_checkpoint_settled(page, timeout=6)
+                        self._meta_selfie_checkpoint(page, timeout=180)
+                    except MetaCheckpointBlocked:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        self.log(f'[⚠️] Second human check handling error: {str(exc)[:100]}')
+                    finally:
+                        self._prov_fixing = False
+                    deadline = max(deadline, _t.time() + 30)   # provisioning only starts once the check is gone
+                    continue
             try:
                 url = str(page.url or '')
                 # Primary (cheap, decisive): the settings page on the auth host.

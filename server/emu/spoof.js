@@ -34,48 +34,51 @@ const PRESETS = [
   { id: 'in-jio', label: 'IN · Jio (405/857)', mcc: '405', mnc: '857', operator: 'Jio', network: 'Jio', iso: 'in' },
 ];
 
-const DEVICES = [
-  {
-    id: 'redmi-note10', label: 'Redmi Note 10 (mojito) — space-free ✔',
-    // Redmi phones report ro.product.brand=Redmi (manufacturer stays Xiaomi);
-    // the shipped fingerprint starts with Redmi/, so a Xiaomi brand is a mismatch.
-    brand: 'Redmi', manufacturer: 'Xiaomi', model: 'M2101K7AG', device: 'mojito',
-    product: 'mojito', hardware: 'mt6891', board: 'mojito',
-    fingerprint: 'Redmi/mojito/mojito:13/TP1A.220624.014/V14.0.2.0.TKGMIXM:user/release-keys',
-    description: 'mojito-user 13 TP1A.220624.014 V14.0.2.0.TKGMIXM release-keys',
-    buildId: 'TP1A.220624.014', displayId: 'V14.0.2.0.TKGMIXM',
-    securityPatch: '2023-10-01', buildDate: 'Wed Oct 11 08:21:44 UTC 2023',
-    bootloader: 'unknown', baseband: 'MOLY.LR13.R3.MP.V168.5',
+// ---------------------------------------------------------------- catalogue
+// ONE catalogue for python (emu/fingerprint.py) and this dashboard. A device
+// created from either side must report the same model, SoC, panel and
+// first_api_level, or `verify` on one side compares against a different phone
+// than the other side booted (that mismatch shipped: a live Pixel 6 was
+// checked against an SM-A546E identity and the gate failed open).
+const fs = require('fs');
+const path = require('path');
+
+const CATALOGUE_PATH = path.join(__dirname, '..', '..', 'emu', 'devices.json');
+let CATALOGUE = { devices: [], socs: {} };
+try {
+  CATALOGUE = JSON.parse(fs.readFileSync(CATALOGUE_PATH, 'utf8'));
+} catch (e) {
+  throw new Error('emu/devices.json is required (device catalogue): ' + e.message);
+}
+if (!Array.isArray(CATALOGUE.devices) || !CATALOGUE.devices.length) {
+  throw new Error('emu/devices.json has no devices');
+}
+
+// Map the shared catalogue onto the shape the dashboard/profile code uses.
+// `fingerprint` and `description` are derived here, never authored separately:
+// a model whose fingerprint disagrees with its props is trivially detectable.
+function deviceFromCatalogue(d) {
+  const fp = `${d.brand}/${d.product}/${d.device}:13/${d.build_id}/${d.incremental}:user/release-keys`;
+  return {
+    id: d.id, label: `${d.model} (${d.device})`,
+    brand: d.brand, manufacturer: d.manufacturer, model: d.model,
+    device: d.device, product: d.product, hardware: d.hardware || d.device,
+    board: d.board, platform: d.platform, chipname: d.chipname,
+    soc: d.soc, socManufacturer: d.soc_manufacturer, socModel: d.soc_model,
+    bootloader: d.bootloader, baseband: d.baseband,
+    buildId: d.build_id, displayId: d.incremental,
+    securityPatch: d.patch, buildDate: d.date,
+    firstApiLevel: String(d.first_api_level), vendorPatch: d.vendor_patch,
     osVersion: '13', api: '33',
-    platform: 'mt6833', chipname: 'mt6833', socModel: 'MT6833',
-    mtkHardware: 'mt6833', mtkPlatform: 'MT6833',
-    width: 1080, height: 2400, dpi: 409, macOui: ['64:CC:2E', 'F8:A4:5F', '50:8F:4C', '3C:BD:3E'],
-  },
-  {
-    id: 'galaxy-s23', label: 'Galaxy S23 (dm1q) — space-free ✔',
-    brand: 'samsung', manufacturer: 'samsung', model: 'SM-S911B', device: 'dm1q',
-    product: 'dm1qxxx', hardware: 'qcom', board: 'kalama',
-    fingerprint: 'samsung/dm1qxxx/dm1q:13/TP1A.220624.014/S911BXXS3AWF7:user/release-keys',
-    description: 'dm1qxxx-user 13 TP1A.220624.014 S911BXXS3AWF7 release-keys',
-    buildId: 'TP1A.220624.014', displayId: 'S911BXXS3AWF7',
-    securityPatch: '2023-07-01', buildDate: 'Mon Jul  3 10:44:12 KST 2023',
-    bootloader: 'S911BXXS3AWF7', baseband: 'S911BXXS3AWF7',
-    osVersion: '13', api: '33', egl: 'adreno', gralloc: 'adreno',
-    width: 1080, height: 2340, dpi: 425, macOui: ['3C:5A:B4', 'A0:82:1F', 'D8:9E:F3'],
-  },
-  {
-    id: 'pixel6', label: 'Pixel 6 (oriole) — model has a space, skipped',
-    brand: 'google', manufacturer: 'Google', model: 'Pixel 6', device: 'oriole',
-    product: 'oriole', hardware: 'oriole', board: 'oriole',
-    fingerprint: 'google/oriole/oriole:13/TQ3A.230805.001/93d0a9a3:user/release-keys',
-    description: 'oriole-user 13 TQ3A.230805.001 93d0a9a3 release-keys',
-    buildId: 'TQ3A.230805.001', displayId: 'TQ3A.230805.001',
-    securityPatch: '2023-08-05', buildDate: 'Tue Aug  8 21:12:33 UTC 2023',
-    bootloader: 'slider-1.0-9177844', baseband: 'g5123b-112081-230706-B-10224089',
-    osVersion: '13', api: '33', egl: 'adreno', gralloc: 'adreno',
-    width: 1080, height: 2400, dpi: 411, macOui: ['3C:28:6D', 'F4:F5:E8', '94:EB:2C'],
-  },
-];
+    width: d.width, height: d.height, dpi: d.dpi, fps: d.fps || 60,
+    gpu: d.gpu || '', macOui: d.mac_oui || [],
+    fingerprint: fp,
+    description: `${d.product}-user 13 ${d.build_id} ${d.incremental} release-keys`,
+  };
+}
+
+const DEVICES = CATALOGUE.devices.map(deviceFromCatalogue);
+const SOCS = CATALOGUE.socs || {};
 
 const RE = {
   mcc: /^\d{3}$/,
@@ -134,10 +137,30 @@ function randomPhone(iso) {
   return '+' + cc + randDigits(len);
 }
 
+// The build block of one catalogue device, in profile shape.
+function deviceBuild(d) {
+  return {
+    brand: d.brand, manufacturer: d.manufacturer, model: d.model,
+    device: d.device, product: d.product, hardware: d.hardware, board: d.board,
+    platform: d.platform, chipname: d.chipname,
+    soc: d.soc, socManufacturer: d.socManufacturer, socModel: d.socModel,
+    bootloader: d.bootloader, baseband: d.baseband,
+    fingerprint: d.fingerprint, description: d.description,
+    buildId: d.buildId, displayId: d.displayId,
+    securityPatch: d.securityPatch, buildDate: d.buildDate,
+    firstApiLevel: d.firstApiLevel, vendorPatch: d.vendorPatch,
+    osVersion: d.osVersion, api: d.api,
+    width: d.width, height: d.height, dpi: d.dpi, fps: d.fps,
+    gpu: d.gpu, macOui: d.macOui,
+  };
+}
+
 function defaultProfile() {
   const p = PRESETS[0];
   const msin = randomMsin(p.mnc);
   const imei = randomImei();
+  const dev = DEVICES[0];
+  const build = { ...deviceBuild(dev), tags: 'release-keys', type: 'user' };
   return {
     sim: {
       mcc: p.mcc, mnc: p.mnc,
@@ -147,23 +170,51 @@ function defaultProfile() {
       phone: randomPhone(p.iso),
       state: 'READY', networkType: 'LTE',
     },
-    ids: { imei, imei2: randomImei(), meid: randHex(14).toUpperCase(), androidId: randHex(16), serialno: 'R5C' + randDigits(7) },
-    build: {
-      brand: 'Redmi', manufacturer: 'Xiaomi', model: 'M2101K7AG',
-      device: 'mojito', product: 'mojito', hardware: 'mt6891', board: 'mojito',
-      fingerprint: 'Redmi/mojito/mojito:13/TP1A.220624.014/V14.0.2.0.TKGMIXM:user/release-keys',
-      description: 'mojito-user 13 TP1A.220624.014 V14.0.2.0.TKGMIXM release-keys',
-      buildId: 'TP1A.220624.014', displayId: 'V14.0.2.0.TKGMIXM',
-      securityPatch: '2023-10-01', buildDate: 'Wed Oct 11 08:21:44 UTC 2023',
-      bootloader: 'unknown', baseband: 'MOLY.LR13.R3.MP.V168.5',
-      osVersion: '13', api: '33',
-      platform: 'mt6833', chipname: 'mt6833', socModel: 'MT6833',
-      mtkHardware: 'mt6833', mtkPlatform: 'MT6833',
-      tags: 'release-keys', type: 'user',
+    ids: {
+      imei, imei2: randomImei(), meid: randHex(14).toUpperCase(),
+      androidId: randHex(16),
+      serialno: serialFor(dev.brand, hashCode(String(dev.device))),
     },
+    build,
     locale: { locale: 'en-US', timezone: isoToTz(p.iso) },
-    net: { hostname: 'android-' + randHex(6), btName: 'Pixel 6', deviceName: 'Pixel 6' },
+    // Android generates `android-` + 16 hex chars; 6 was a length no build
+    // produces and `net.hostname` is a documented fingerprinting input.
+    net: {
+      hostname: 'android-' + randHex(16),
+      btName: dev.model, deviceName: dev.model,
+    },
   };
+}
+
+// Coherence heal: a profile saved before catalogue v4 carries merge leftovers
+// (Pixel 6 with `platform=mt6833`, bootloader from another Pixel). Any model
+// present in the catalogue is rewritten from it; a custom model keeps its
+// values but loses SoC fields that contradict its brand.
+function healBuild(build) {
+  const b = { ...(build || {}) };
+  // Guard every comparison: `undefined === undefined` matched DEVICES[0] for
+  // a profile that only carried a model, silently healing it to the wrong phone.
+  const hit = (b.id && DEVICES.find(d => d.id === b.id))
+    || (b.device && DEVICES.find(d => d.device === b.device))
+    || (b.model && DEVICES.find(d => d.model === b.model))
+    || null;
+  if (hit) {
+    const want = deviceBuild(hit);
+    for (const [k, v] of Object.entries(want)) if (v !== undefined && v !== '') b[k] = v;
+    return b;
+  }
+  const brand = String(b.brand || '').toLowerCase();
+  const mtk = ['xiaomi', 'redmi', 'poco', 'realme', 'oppo', 'vivo'].includes(brand);
+  if (!mtk) {
+    for (const k of ['mtkHardware', 'mtkPlatform']) delete b[k];
+    if (/^mt\d{4}$/i.test(String(b.platform || '')) || !b.platform) {
+      b.platform = b.board || b.device || b.model || 'unknown';
+    }
+    if (/^mt\d{4}$/i.test(String(b.chipname || '')) || !b.chipname) {
+      b.chipname = b.platform;
+    }
+  }
+  return b;
 }
 
 // OEM zones real ROMs stamp; Date.parse() cannot resolve most of them, which
@@ -270,10 +321,19 @@ function profileFor(name) {
 
 function normalizeProfile(input) {
   const d = defaultProfile();
+  // Spread the input first: normalizeProfile must not DROP keys it does not
+  // know (the saved proxy lives beside sim/ids/build — dropping it made a
+  // restart silently reconnect from the host's own IP).
   const p = {
+    ...(input || {}),
     sim: { ...d.sim, ...(input.sim || {}) },
     ids: { ...d.ids, ...(input.ids || {}) },
-    build: { ...d.build, ...(input.build || {}) },
+    // Only merge the default build when the caller supplied NO identity:
+    // merging it under a partial one is exactly what put a Pixel's device on a
+    // Redmi's SoC (`device` came from the default, `model` from the caller).
+    build: (input.build && (input.build.model || input.build.device || input.build.id))
+      ? healBuild(input.build)
+      : healBuild({ ...d.build, ...(input.build || {}) }),
     locale: { ...d.locale, ...(input.locale || {}) },
     net: { ...d.net, ...(input.net || {}) },
   };
@@ -297,6 +357,27 @@ function normalizeProfile(input) {
   if (fpBrand && String(p.build.brand || '').toLowerCase() !== fpBrand.toLowerCase()) {
     p.build.brand = fpBrand;
   }
+  // Android generates `android-` + 16 hex. A profile saved with 6 hex (or a
+  // hostname unrelated to the device) keeps the wrong shape forever otherwise.
+  if (!/^android-[0-9a-f]{16}$/.test(String(p.net.hostname || ''))) {
+    const seed = String(p.ids.androidId || p.ids.serialno || p.build.device || 'android');
+    const a = (hashCode(seed) >>> 0).toString(16).padStart(8, '0');
+    const b = (hashCode(seed + '|host') >>> 0).toString(16).padStart(8, '0');
+    p.net.hostname = 'android-' + a + b;
+  }
+  // Serial SHAPE is vendor-specific (`R5C2582227` is Samsung, never a Pixel).
+  // Heal only a clearly foreign shape, and derive it deterministically so the
+  // value does not churn between loads.
+  const serial = String(p.ids.serialno || '');
+  const brand = String(p.build.brand || '').toLowerCase();
+  const wantHex = ['xiaomi', 'redmi', 'poco', 'oneplus'].includes(brand)
+    ? 8 : (brand === 'samsung' ? 12 : 14);
+  const foreign = brand === 'samsung' ? !/^R[0-9A-Z]{11}$/.test(serial)
+    : ['xiaomi', 'redmi', 'poco', 'oneplus'].includes(brand) ? !/^[0-9a-f]{8}$/.test(serial)
+      : !(serial.length === wantHex && /^[0-9A-Z]{14}$/i.test(serial));
+  if (!serial || foreign) {
+    p.ids.serialno = serialFor(brand, hashCode(String(p.ids.androidId || p.build.device || serial)));
+  }
   return p;
 }
 
@@ -318,7 +399,7 @@ function bootArgs(profile) {
     return `${k}=${val}`;
   };
   return [
-    kv('ro.product.brand', (b.brand || '').toLowerCase()),
+    kv('ro.product.brand', b.brand),
     kv('ro.product.manufacturer', b.manufacturer),
     kv('ro.product.model', b.model),
     kv('ro.product.device', b.device),
@@ -348,6 +429,15 @@ function bootArgs(profile) {
     kv('ro.chipname', b.chipname),
     kv('ro.hardware.chipname', b.chipname),
     kv('ro.soc.model', b.socModel),
+    kv('ro.soc.manufacturer', b.socManufacturer),
+    // Coherence surface. Without these the device keeps the image's
+    // `redroid` board/platform while reporting a Pixel fingerprint — one
+    // getprop away from being caught.
+    kv('ro.chipname', b.chipname),
+    kv('ro.hardware.chipname', b.chipname),
+    kv('ro.product.first_api_level', b.firstApiLevel),
+    kv('ro.vendor.product.first_api_level', b.firstApiLevel),
+    kv('ro.vendor.build.security_patch', b.vendorPatch),
     kv('ro.boot.hardware.platform', b.platform),
     kv('ro.mediatek.hardware', b.mtkHardware),
     kv('ro.mediatek.platform', b.mtkPlatform),
@@ -381,8 +471,14 @@ function bootArgs(profile) {
     kv('ro.ril.oem.imei1', ids.imei),
     kv('ro.ril.oem.imei2', ids.imei2 || ids.imei),
     kv('ro.ril.miui.imei0', ids.imei2 || ids.imei),
-    kv('ro.phone.number', (profile.sim || {}).phone),
+    // ro.phone.number deliberately NOT set: the SIM "number" is display-only
+    // (no modem can serve it), and Google signup reads it to pre-fill a line
+    // whose SMS can never arrive. See liveCommands below.
     (b.hardware ? kv('androidboot.hardware', b.hardware) : null),
+    // init maps androidboot.{bootloader,baseband} to ro.bootloader/ro.baseband
+    // and reports "unknown" otherwise — setting the ro.* prop is ignored.
+    kv('androidboot.bootloader', b.bootloader),
+    kv('androidboot.baseband', b.baseband),
   ].filter(Boolean);
 }
 
@@ -396,16 +492,21 @@ function liveCommands(profile) {
     `setprop gsm.sim.operator.numeric ${sq(mccmnc)}`,
     `setprop gsm.sim.operator.alpha ${sq(s.operator || '')}`,
     `setprop gsm.sim.operator.iso-country ${sq(iso)}`,
-    `setprop gsm.operator.numeric ${sq(mccmnc)}`,
-    `setprop gsm.operator.alpha ${sq(s.network || s.operator || '')}`,
-    `setprop gsm.operator.iso-country ${sq(iso)}`,
+    // NETWORK registration is deliberately NOT faked: TelephonyManager reads
+    // ServiceState from the (absent) radio, so `gsm.operator.*` told the
+    // opposite of the truth — props said T-Mobile/LTE while the framework
+    // reported OUT_OF_SERVICE with a null signal. SIM identity stays (an
+    // inserted SIM with no service is a real, common state).
+
     `setprop gsm.sim.serial ${sq(s.iccid || '')}`,
     `setprop gsm.sim.imsi ${sq(s.imsi || '')}`,
-    `setprop gsm.sim.line1 ${sq(s.phone || '')}`,
-    `setprop gsm.sim.line1Number ${sq(s.phone || '')}`,
-    `setprop gsm.network.type ${sq(s.networkType || 'LTE')}`,
+    // NO line1 / line1Number / ro.phone.number. The profile's sim.phone is a
+    // display-only value: no modem can serve that MSISDN, so advertising it
+    // only makes Google pre-fill a number whose SMS can never arrive, and
+    // hands READ_PHONE_NUMBERS apps a dead line. Empty is the honest answer.
+
     (profile.build || {}).baseband ? `setprop gsm.version.baseband ${sq(profile.build.baseband)}` : null,
-    `setprop gsm.sim.network.type ${sq(s.networkType || 'LTE')}`,
+
     ids.imei ? `setprop gsm.imei ${sq(ids.imei)}` : null, // best-effort mirror
     ids.androidId ? `settings put secure android_id ${sq(ids.androidId)}` : null,
     loc.timezone ? `settings put global time_zone ${sq(loc.timezone)}` : null,
@@ -425,7 +526,7 @@ function verifyCommands() {
     'getprop gsm.sim.state',
     'getprop gsm.sim.operator.numeric', 'getprop gsm.sim.operator.alpha',
     'getprop gsm.operator.numeric', 'getprop gsm.operator.alpha',
-    'getprop gsm.sim.serial', 'getprop gsm.sim.imsi', 'getprop gsm.sim.line1',
+    'getprop gsm.sim.serial', 'getprop gsm.sim.imsi',
     'settings get secure android_id', 'settings get secure bluetooth_name',
   'settings get global device_name',
     'getprop ro.product.model', 'getprop ro.build.fingerprint',
@@ -503,6 +604,25 @@ function luhnOk(num) {
   return sum % 10 === 0;
 }
 
+// Manually entered proxy -> the shape emu/proxy_hold.py consumes.
+// The instance card lets the operator type any provider (http or socks5),
+// not only what the IG v2 pool happens to hold.
+function normalizeProxy(p) {
+  const raw = p || {};
+  const kind = String(raw.kind || raw.type || 'http').toLowerCase().startsWith('socks')
+    ? 'socks5' : 'http';
+  const host = String(raw.host || '').trim();
+  let port = parseInt(raw.port, 10);
+  if (!Number.isFinite(port) || port <= 0 || port > 65535) port = kind === 'socks5' ? 1080 : 8080;
+  const bad = [];
+  if (!/^[a-zA-Z0-9._-]+$/.test(host)) bad.push('host must be a hostname or IP');
+  if (/\s/.test(String(raw.user || '')) || /\s/.test(String(raw.pass || ''))) {
+    bad.push('proxy credentials must not contain spaces');
+  }
+  return { kind, host, port, user: String(raw.user || '').trim(),
+    pass: String(raw.pass || ''), errors: bad };
+}
+
 // 0..100 — how clean this identity looks. Weighted by how loudly each tell
 // speaks to device-fingerprinting SDKs.
 function identityScore(profile) {
@@ -522,9 +642,9 @@ const CAPABILITY_LIMITS = [
   { id: 'abi', severity: 'high', area: 'cpu',
     issue: 'ro.product.cpu.abilist leads with x86_64 (real Redmi is arm64-v8a first)',
     fix: 'arm64 Redroid image + libndk, or accept (x86 host cannot pass as ARM).' },
-  { id: 'kernel', severity: 'high', area: 'kernel',
-    issue: 'uname -r reports the HOST kernel (e.g. 7.0.0-38-generic)',
-    fix: 'custom kernel build only; containers share the host kernel.' },
+  { id: 'kernel', severity: 'low', area: 'kernel',
+    issue: 'uname(2) still returns the HOST kernel; /proc/version + /proc/cpuinfo are bind-mounted per device by emu/realism.py',
+    fix: 'only a custom kernel closes uname(2); every /proc reader is already covered.' },
   { id: 'debuggable', severity: 'medium', area: 'root',
     issue: 'ro.debuggable=1 (needed for adb root: cookie reads, pm clear)',
     fix: 'Magisk + DenyList hides root from apps; ro.debuggable=0 would break adb root.' },
@@ -549,6 +669,9 @@ const CAPABILITY_LIMITS = [
   { id: 'camera', severity: 'low', area: 'hardware',
     issue: 'camera features exist but no capture; biometrics absent',
     fix: 'vendor camera HAL / not worth it unless the target app needs it.' },
+  { id: 'sim', severity: 'medium', area: 'telephony',
+    issue: 'SIM identity is props only (gsm.sim.state/operator/iccid/imsi): Redroid ships no RIL, so TelephonyManager.getSimState() stays 0 and isub has no subscription — props say "SIM inserted", framework says "none"',
+    fix: 'Magisk + Zygisk + LSPosed module hooking TelephonyManager/SubscriptionManager; a prop cannot satisfy a Java API. line1/IMSI are unreadable anyway (READ_PHONE_STATE not granted).' },
 ];
 
 function doctor(profile) {
@@ -603,7 +726,7 @@ function vendorMac(brandOrProfile) {
 }
 
 module.exports = {
-  PRESETS, DEVICES, MCC_ISO, bootWarnings, vendorMac,
+  PRESETS, DEVICES, MCC_ISO, bootWarnings, vendorMac, normalizeProxy,
   validateConsistency, identityScore, luhnOk, doctor, CAPABILITY_LIMITS, profileFor, serialFor,
   defaultProfile, normalizeProfile, validateProfile,
   bootArgs, liveCommands, verifyCommands,

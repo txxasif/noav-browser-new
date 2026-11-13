@@ -49,7 +49,7 @@ class RussianCreator(ArabicCreator):
         self.log(f"locale: {loc or '(unset)'}")
         return loc.startswith("ru")
 
-    PACK_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "igv2_packs", "ru")
+    PACK_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "igv2_packs", "ru")   # per language: PACK_DIR is overridden by subclasses
     PACK_STAGE = "/sdcard/_igpack"
 
     def _app_dir(self):
@@ -62,7 +62,7 @@ class RussianCreator(ArabicCreator):
         if os.path.isdir(self.PACK_DIR) and os.listdir(self.PACK_DIR):
             return True
         app, _ = self._app_dir()
-        has = self.sh("shell", f"ls {app}/modules 2>/dev/null | grep -c i18n_ru").strip()
+        has = self.sh("shell", f"ls {app}/modules 2>/dev/null | grep -c i18n_{self.LANG}").strip()
         if has in ("", "0"):
             return False
         self.sh("shell", f"rm -rf {self.PACK_STAGE}; mkdir -p {self.PACK_STAGE}; cp -a {app}/modules {self.PACK_STAGE}/; "
@@ -146,7 +146,7 @@ class RussianCreator(ArabicCreator):
         flagged for parking. Quit only if it keeps coming back."""
         self._rl_hits = getattr(self, "_rl_hits", 0) + 1
         self.flagged = True
-        if self._rl_hits > 4:
+        if self._rl_hits > 2:                 # IG keeps refusing: quit this try and cool the proxy
             raise ArPreblock(low[:80])
         self.log(f"rate-limit modal #{self._rl_hits} — dismissing with OK (account will be parked)")
         if not self.tap_label("OK", tries=1, wait=1.5):
@@ -218,12 +218,26 @@ class RussianCreator(ArabicCreator):
         raise ArError("email screen not reached")
 
     def submit_email(self, email: str) -> None:
-        self.fill_first_edit(email)
-        if not self._next([M_CODE, "Введите код подтверждения"], 25):
-            low = self._txt()
-            self.log(f"email screen stuck for {email.partition('@')[2]}: {low[:200]!r}")
-            self.snap("email_stuck")
-            raise ArError("email screen: next did not advance")
+        for attempt in range(3):
+            if IG_PKG not in self._focus() or M_EMAIL not in self._txt():   # IG drops to the launcher after the pack download
+                self.log("email screen not up (IG left the foreground?) — relaunching")
+                self.sh("shell", "am", "start", "-n", f"{IG_PKG}/.activity.MainTabActivity")
+                time.sleep(4.0)
+                self.open_email_signup()
+            self.fill_first_edit(email, clear=80)          # clear first: a retry must not append a second copy
+            if self._next([M_CODE, "Введите код подтверждения"], 25):
+                return
+            cur = self._txt()
+            if "We restrict certain activity" in cur or "restrict certain activity" in cur.lower():
+                # inline error under the email field (English whatever the app language): this IP/device is refused
+                self.snap("email_restricted")
+                raise ArPreblock("restricted at the email step")
+            self.log(f"email next did not advance (attempt {attempt + 1}/3): {cur[:120]!r}")
+            self.snap(f"email_attempt{attempt + 1}")
+        low = self._txt()
+        self.log(f"email screen stuck for {email.partition('@')[2]}: {low[:200]!r}")
+        self.snap("email_stuck")
+        raise ArError("email screen: next did not advance")
 
     def submit_code(self, code: str) -> None:
         self.fill_first_edit(code, clear=0)          # the screen advances by itself on 6 digits
@@ -330,9 +344,15 @@ class RussianCreator(ArabicCreator):
                 self.tap(int(ok["cx"]), int(ok["cy"]), 1.5)
             else:
                 self.log("birthday: УСТАНОВИТЬ not found")
-            self.log(f"birthday: typed {year} (round {attempt}, age now {self._age()})")
-        if self._age() != want:
-            raise ArError(f"birthday year did not land (age {self._age()}, wanted {want})")
+            age = self._age()
+            self.log(f"birthday: typed {year} (round {attempt}, age now {age})")
+            if age == want:
+                return
+        for _ in range(4):                              # a dump taken mid-animation reads None: look again before failing
+            time.sleep(0.8)
+            if self._age() == want:
+                return
+        raise ArError(f"birthday year did not land (age {self._age()}, wanted {want})")
 
     def set_name(self, display: str) -> None:
         self._wait_any([M_NAME], 15)
@@ -348,15 +368,19 @@ class RussianCreator(ArabicCreator):
         """Tap 'Принимаю' until the terms page is really gone (a single tap was seen to be dropped)."""
         for attempt in range(5):
             if not self.tap_label("Принимаю", tries=2, wait=1.0):
+                low = self._txt()
+                if M_TERMS not in low and "Примите Условия" not in low:
+                    return                            # the page already moved on (e.g. after the modal was dismissed)
                 raise ArError("terms accept button not found")
             end = time.time() + 12
             while time.time() < end:
                 low = self._txt()
+                # modal FIRST: it covers the page, so "terms text gone" would wrongly read as accepted
+                if any(f in low for f in RATE_FRAGMENTS) and len(low) < 400:
+                    self._dismiss_rate_limit(low)       # the terms page is still behind it: tap Принимаю again
+                    break
                 if M_TERMS not in low and "Примите Условия" not in low:
                     return
-                if any(f in low for f in RATE_FRAGMENTS) and len(low) < 400:
-                    self._dismiss_rate_limit(low)       # then the terms page may still be behind it
-                    break
                 time.sleep(0.8)
             self.log(f"terms page still up after tap {attempt + 1} — tapping again")
         raise ArError("terms page never accepted")
@@ -373,6 +397,9 @@ class RussianCreator(ArabicCreator):
                 continue
             if any(f in low for f in RATE_FRAGMENTS) and len(low) < 400:
                 self._dismiss_rate_limit(low)
+                continue
+            if M_TERMS in low or "Примите Условия" in low:       # modal was dismissed, terms page is back
+                self.accept_terms()
                 continue
             time.sleep(0.8)
 
@@ -391,6 +418,8 @@ class RussianCreator(ArabicCreator):
             return "preblock"
         if any(h in low for h in M_HOME):
             return "passed"
+        if "Примите Условия" in low:
+            return "preblock"                    # never got past the terms step
         self.log(f"unclassified screen: {low[:140]!r}")
         self.snap("unclassified")
         return "dead"
@@ -455,6 +484,16 @@ class RussianCreator(ArabicCreator):
         if not rows:
             self.log("zenex: no live ranges")
             return False
+        # Optional country lock: IGV2_ZENEX_DIAL=224 keeps only ranges whose
+        # prefix matches (Guinea +224) instead of always taking the busiest one.
+        want = str(os.environ.get("IGV2_ZENEX_DIAL", "")).strip().lstrip("+")
+        if want:
+            mine = [r for r in rows if str(r.get("range", "")).startswith(want)]
+            if mine:
+                rows = mine
+                self.log(f"zenex: country +{want} ranges={len(mine)}")
+            else:
+                self.log(f"zenex: no live range for +{want} — falling back to the busiest")
         num = zenex.get_number(rows[0]["range"])["full_number"]
         dl = self._dial_len(num)
         dial, nat = num[:dl], num[dl:]
@@ -642,6 +681,19 @@ class RussianCreator(ArabicCreator):
         if getattr(self, "flagged", False):                       # rate-limit modal at signup: hidden until reviewed
             return {"status": "appeal", "handle": username, "cookie": "", "skip_verify": True,
                     "detail": "created after the rate-limit modal — web hides it until IG's review"}
+        if os.environ.get("IGV2_KEEP_SESSION"):
+            # Coinsta approval test: leave the account logged in on THIS emulator (the approver), keep the
+            # proxy relay alive (this process owns it) and hand the credentials over via data/ (untracked).
+            import json as _json
+            keep = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "igv2_keep.json")
+            os.makedirs(os.path.dirname(keep), exist_ok=True)
+            with open(keep, "w", encoding="utf-8") as fh:
+                _json.dump({"username": username, "password": password, "email": email, "serial": self.serial,
+                            "lang": "ru", "at": int(time.time())}, fh)
+            self.log(f"KEEP: @{username} left logged in on {self.serial} (credentials in data/igv2_keep.json) — holding the relay up")
+            for _ in range(720):                       # up to 1 h; kill this process when the test is done
+                time.sleep(5)
+            return {"status": "kept", "handle": username, "cookie": "", "skip_verify": True, "detail": "session kept"}
         if not self.logout():
             return {"status": "no_cookie", "handle": username, "cookie": "", "detail": "logout failed"}
         # app logged out -> web login in the scripted browser (CDP): real tap on the blue pill, the

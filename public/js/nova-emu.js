@@ -21,6 +21,105 @@
 }#emu-root *{box-sizing:border-box}#emu-root body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,rgba(124,140,255,.10),transparent 60%),radial-gradient(900px 500px at -10% 110%,rgba(77,225,193,.07),transparent 60%),var(--bg);
   color:var(--tx);font:14px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}#emu-root .mono{font-family:'JetBrains Mono',ui-monospace,monospace}#emu-root svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}#emu-root .app{display:grid;grid-template-columns:232px 1fr;min-height:100%}#emu-root aside.nav{background:rgba(14,17,26,.7);backdrop-filter:blur(8px);border-right:1px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px}#emu-root .brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px;font-weight:700;font-size:16px;letter-spacing:-.01em}#emu-root .logo{width:32px;height:32px;border-radius:9px;background:var(--grad);display:grid;place-items:center;color:#071018}#emu-root .logo svg{width:18px;height:18px;stroke-width:2.2}#emu-root .nav button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;color:var(--mut);font-weight:500;transition:.15s}#emu-root .nav button:hover{background:var(--panel);color:var(--tx)}#emu-root .nav button.on{background:linear-gradient(90deg,rgba(124,140,255,.18),rgba(124,140,255,.04));color:var(--tx);box-shadow:inset 2px 0 0 var(--ac)}#emu-root .nav .count{margin-left:auto;font-size:11px;background:var(--panel2);border:1px solid var(--line);padding:0 7px;border-radius:99px;color:var(--mut)}#emu-root .nav .sp{flex:1}#emu-root .hostbox{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:12px;font-size:12px;color:var(--mut)}#emu-root .bar{height:6px;border-radius:9px;background:var(--panel2);overflow:hidden;margin:6px 0 10px}#emu-root .bar i{display:block;height:100%;background:var(--grad);border-radius:9px;transition:width .6s}#emu-root .chips{display:flex;flex-wrap:wrap;gap:5px}#emu-root .chip{font-size:11px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);display:inline-flex;align-items:center;gap:5px}#emu-root .chip::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--bad)}#emu-root .chip.ok::before{background:var(--ok)}#emu-root .chip.ok{color:var(--tx)}#emu-root main{padding:28px 32px 60px;max-width:1280px;width:100%}#emu-root .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px;flex-wrap:wrap}#emu-root h1{margin:0;font-size:24px;letter-spacing:-.02em}#emu-root .sub{color:var(--mut);margin-top:2px}#emu-root .view{display:none;animation:emu-in .25s ease}#emu-root .view.on{display:block}@keyframes emu-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}#emu-root button.b,#emu-root .b{font:inherit;font-weight:500;font-size:13px;color:var(--tx);background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:7px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:.15s}#emu-root .b:hover{border-color:var(--ac);background:#1d2335}#emu-root .b.pri{background:var(--grad);border:0;color:#06121a;font-weight:600}#emu-root .b.pri:hover{filter:brightness(1.08)}#emu-root .b.dng:hover{border-color:var(--bad);color:var(--bad);background:rgba(248,113,113,.08)}#emu-root .b.sm{padding:5px 9px;font-size:12px}#emu-root .b.ic{padding:6px 8px}#emu-root .b:disabled{opacity:.5;cursor:default}#emu-root input,#emu-root select{font:inherit;color:var(--tx);background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:8px 11px;width:100%;transition:.15s;outline:none}#emu-root input:focus,#emu-root select:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(124,140,255,.15)}#emu-root label{display:block;font-size:12px;font-weight:500;color:var(--mut)}#emu-root label>input,#emu-root label>select{margin-top:5px}#emu-root label.chk{display:flex;align-items:center;gap:8px;color:var(--tx);cursor:pointer}#emu-root label.chk input{width:auto;margin:0}#emu-root .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}#emu-root .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}#emu-root .card{background:linear-gradient(180deg,var(--panel),var(--bg2));border:1px solid var(--line);border-radius:var(--r);padding:18px;box-shadow:var(--shadow)}#emu-root .card h3{margin:0 0 14px;font-size:15px;display:flex;align-items:center;gap:8px}#emu-root .muted{color:var(--mut);font-size:12.5px}#emu-root .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:18px}@media(max-width:560px){#emu-root .cards{grid-template-columns:1fr}}#emu-root .inst{display:grid;grid-template-columns:170px 1fr;gap:18px;position:relative;overflow:hidden}#emu-root .inst.run::after{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:var(--grad)}#emu-root .phone{width:170px;border-radius:26px;padding:6px;background:#05070b;border:1px solid var(--line2);box-shadow:0 10px 24px -10px #000;align-self:start}#emu-root .phone .scr{aspect-ratio:9/16;border-radius:20px;background:#000 center/cover;display:grid;place-items:center;color:var(--dim);font-size:11px;overflow:hidden;text-align:center}#emu-root .phone img{width:100%;height:100%;object-fit:cover;display:block}#emu-root .ih{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#emu-root .ih b{font-size:16px;letter-spacing:-.01em}#emu-root .badge{font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;border:1px solid var(--line2);color:var(--mut)}#emu-root .badge.on{color:var(--ok);border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.08)}#emu-root .badge.g{color:var(--ac2);border-color:rgba(77,225,193,.4);background:rgba(77,225,193,.08)}#emu-root .badge.w{color:var(--warn);border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.08)}#emu-root .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:12px 0;font-size:12.5px}#emu-root .kv span:nth-child(odd){color:var(--dim)}#emu-root .kv .mono{font-size:12px;word-break:break-all}#emu-root .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}#emu-root pre{background:#06080d;border:1px solid var(--line);border-radius:10px;padding:10px;max-height:220px;overflow:auto;font:11.5px/1.5 'JetBrains Mono',monospace;white-space:pre-wrap;margin:10px 0 0;color:#aeb8d0}#emu-root .empty{text-align:center;padding:60px 20px;border:1px dashed var(--line2);border-radius:var(--r);color:var(--mut)}#emu-root .empty svg{width:34px;height:34px;color:var(--dim);margin-bottom:8px}#emu-root .drop{border:2px dashed var(--line2);border-radius:var(--r);padding:36px;text-align:center;color:var(--mut);transition:.2s;cursor:pointer;background:rgba(124,140,255,.02)}#emu-root .drop:hover,#emu-root .drop.over{border-color:var(--ac);color:var(--tx);background:rgba(124,140,255,.07)}#emu-root .drop svg{width:30px;height:30px;color:var(--ac);margin-bottom:6px}#emu-root .apps .app{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 4px;border-bottom:1px solid var(--line)}#emu-root .apps .app:last-child{border:0}#emu-root .queue div{display:flex;justify-content:space-between;padding:6px 0;font-size:12.5px;border-bottom:1px solid var(--line)}#emu-root .imgrow{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}#emu-root .imgrow:last-child{border:0}#emu-root .split{display:grid;grid-template-columns:1.1fr 1fr;gap:18px}@media(max-width:980px){#emu-root .split{grid-template-columns:1fr}}#emu-root .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}@media(max-width:900px){#emu-root .stats{grid-template-columns:repeat(2,1fr)}}#emu-root .tile{position:relative;overflow:hidden;background:linear-gradient(160deg,var(--panel2),var(--bg2));border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}#emu-root .tile::before{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:var(--glow,rgba(124,140,255,.16));filter:blur(18px)}#emu-root .tile .l{font-size:12px;color:var(--mut);font-weight:500;display:flex;align-items:center;gap:7px;position:relative}#emu-root .tile .v{font-size:28px;font-weight:700;letter-spacing:-.03em;margin-top:4px;position:relative}#emu-root .tile .v small{font-size:13px;color:var(--mut);font-weight:500;letter-spacing:0;margin-left:4px}#emu-root .tile.g{--glow:rgba(77,225,193,.18)}#emu-root .tile.o{--glow:rgba(52,211,153,.18)}#emu-root .tile.w{--glow:rgba(251,191,36,.16)}#emu-root .search{width:240px;flex:none}#emu-root .inst{transition:transform .2s,border-color .2s,box-shadow .2s}#emu-root .inst:hover{transform:translateY(-3px);border-color:var(--line2);box-shadow:0 18px 40px -16px rgba(0,0,0,.8),0 0 0 1px rgba(124,140,255,.12)}#emu-root .inst.run .phone{box-shadow:0 14px 30px -10px rgba(124,140,255,.35),0 0 0 1px rgba(124,140,255,.25)}#emu-root .phone{position:relative}#emu-root .phone::before{content:"";position:absolute;top:11px;left:50%;transform:translateX(-50%);width:34%;height:5px;border-radius:9px;background:#000;z-index:2;opacity:.8}#emu-root .live{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:6px;box-shadow:0 0 0 0 rgba(52,211,153,.7);animation:emu-pulse 2s infinite}@keyframes emu-pulse{70%{box-shadow:0 0 0 7px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}#emu-root .grp{display:flex;gap:6px;flex-wrap:wrap;padding-top:10px;margin-top:10px;border-top:1px solid var(--line)}#emu-root .lib{display:flex;align-items:center;gap:12px;padding:11px 4px;border-bottom:1px solid var(--line)}#emu-root .lib:last-child{border:0}#emu-root .lib .ico{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#2b3350,#1a2036);display:grid;place-items:center;font-weight:700;color:var(--ac);flex:none}#emu-root .lib .nm{flex:1;min-width:0}#emu-root .lib .nm b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#emu-root .liblist{max-height:380px;overflow:auto}#emu-root .pick{max-height:170px;overflow:auto;border:1px solid var(--line2);border-radius:10px;padding:6px 10px;background:var(--bg2);margin-top:5px}#emu-root .pick label.chk{padding:5px 0;font-size:12.5px}#emu-root .task{margin-top:10px;font-size:12px;color:var(--mut);border-left:2px solid var(--ac);padding-left:10px}#emu-root #emu-toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:50}#emu-root .inst.dropping{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac),0 18px 40px -16px rgba(124,140,255,.5)}#emu-root .inst.dropping::before{content:'Drop APK to install';position:absolute;inset:0;display:grid;place-items:center;background:rgba(10,12,18,.82);color:var(--ac2);font-weight:600;font-size:15px;z-index:5;pointer-events:none}#emu-root .toast{background:var(--panel2);border:1px solid var(--line2);border-left:3px solid var(--ac);border-radius:10px;padding:10px 14px;max-width:420px;box-shadow:var(--shadow);animation:emu-in .2s;white-space:pre-wrap;font-size:13px}#emu-root .toast.bad{border-left-color:var(--bad)}#emu-root .toast.ok{border-left-color:var(--ok)}#emu-root .modal{position:fixed;inset:0;background:rgba(3,5,9,.7);backdrop-filter:blur(4px);display:none;place-items:center;z-index:40;padding:16px}#emu-root .modal.on{display:grid}#emu-root .modal .card{width:min(560px,100%);max-height:94vh;overflow:auto}@media(max-width:820px){#emu-root .app{grid-template-columns:1fr}#emu-root aside.nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:10px}#emu-root .nav .sp,#emu-root .hostbox,#emu-root .brand span{display:none}#emu-root .brand{padding:4px 8px}#emu-root main{padding:18px 16px}#emu-root .inst{grid-template-columns:110px 1fr}#emu-root .phone{width:110px}}`;
     emuRoot.appendChild(st);
+
+    var st2 = document.createElement('style');
+    st2.textContent = `
+#emu-root .cards{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(236px,1fr))!important;gap:14px!important}
+#emu-root .bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,var(--panel),var(--bg2));position:sticky;top:0;z-index:5}
+#emu-root .bulk .sp{flex:1}
+#emu-root .bulk .selall{display:flex;align-items:center;gap:8px;color:var(--mut);cursor:pointer;font-size:13px}
+#emu-root .bulk .selcount{font-size:12px;color:var(--dim);padding:2px 8px;border-radius:999px;background:var(--bg)}
+#emu-root .bulk button:disabled,#emu-root .acts button:disabled{opacity:.35;cursor:not-allowed}
+#emu-root input[type=checkbox]{accent-color:#7c8cff;width:15px;height:15px;cursor:pointer}
+#emu-root .inst2{position:relative;display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,var(--panel2),var(--panel));transition:border-color .15s,transform .15s,box-shadow .15s}
+#emu-root .inst2:hover{border-color:var(--line2);transform:translateY(-2px);box-shadow:var(--shadow)}
+#emu-root .inst2.run{border-color:rgba(52,211,153,.28)}
+#emu-root .inst2.off{opacity:.82}
+#emu-root .inst2 .pick{position:absolute;top:10px;left:10px;z-index:3;padding:5px;border-radius:8px;background:rgba(10,12,18,.7);backdrop-filter:blur(6px)}
+#emu-root .inst2 .state{position:absolute;top:10px;right:10px;z-index:3;display:flex;align-items:center;gap:6px;font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(10,12,18,.72);backdrop-filter:blur(6px);color:var(--mut)}
+#emu-root .inst2 .state i{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+#emu-root .inst2 .state.on{color:var(--ok)}#emu-root .inst2 .state.on i{background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.18)}
+#emu-root .inst2 .state.wait{color:var(--warn)}#emu-root .inst2 .state.wait i{background:var(--warn)}
+#emu-root .inst2 .thumb{height:196px;border-radius:12px;background:#05070c;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:default}
+#emu-root .inst2.run .thumb{cursor:pointer}
+#emu-root .inst2 .thumb img{height:100%;width:auto;max-width:100%;object-fit:contain;display:block}
+#emu-root .inst2 .thumb span{color:var(--dim);font-size:12px}
+#emu-root .inst2 .meta{display:flex;align-items:center;gap:8px}
+#emu-root .inst2 .meta b{font-size:15px;color:var(--tx)}
+#emu-root .inst2 .mdl{font-size:10.5px;letter-spacing:.04em;color:var(--ac);background:rgba(124,140,255,.12);padding:2px 7px;border-radius:6px}
+#emu-root .inst2 .sub{font-size:11.5px;color:var(--dim);margin-top:-4px}
+#emu-root .inst2 .use{display:flex;flex-direction:column;gap:4px}
+#emu-root .inst2 .use .bar{height:5px;border-radius:99px;background:var(--bg);overflow:hidden}
+#emu-root .inst2 .use .bar i{display:block;height:100%;border-radius:99px;background:var(--grad);transition:width .4s}
+#emu-root .inst2 .use .bar i.hot{background:linear-gradient(90deg,#fbbf24,#f87171)}
+#emu-root .inst2 .use span{font-size:11px;color:var(--mut)}
+#emu-root .inst2 .acts{display:flex;gap:6px;align-items:center;margin-top:2px}
+#emu-root .inst2 .acts .b{flex:1;justify-content:center}
+#emu-root .inst2 .acts .b.ic,#emu-root .inst2 .acts summary{flex:0 0 36px;padding:0;justify-content:center}
+#emu-root .proxybar{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+#emu-root .proxybar .dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none}
+#emu-root .proxybar .dot.ok{background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.18)}
+#emu-root .proxybar .ptxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--mut);font-family:'JetBrains Mono',ui-monospace,monospace}
+#emu-root .proxybar .b{flex:none}
+#emu-root #emu-px_result{white-space:pre-wrap}
+#emu-root .b.go{background:linear-gradient(135deg,#34d399,#4de1c1);color:#06241c;border-color:transparent;font-weight:600}
+#emu-root .b.stop{background:rgba(248,113,113,.12);color:#fca5a5;border-color:rgba(248,113,113,.3)}
+#emu-root .b.stop:hover{background:rgba(248,113,113,.2)}
+#emu-root .b.warn{background:rgba(251,191,36,.08);color:#fcd34d;border-color:rgba(251,191,36,.25)}
+#emu-root .b.warn:hover:not(:disabled){background:rgba(251,191,36,.16)}
+#emu-root .inst2 details.more{position:relative;flex:0 0 36px}
+#emu-root .inst2 details.more summary{list-style:none;cursor:pointer;display:flex;align-items:center;font-size:18px;line-height:1;height:100%}
+#emu-root .inst2 details.more summary::-webkit-details-marker{display:none}
+#emu-root .inst2 details.more[open] summary{background:var(--panel2);border-color:var(--ac)}
+#emu-root .inst2 .menu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:20;min-width:210px;display:flex;flex-direction:column;gap:2px;padding:6px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);box-shadow:0 18px 40px -10px rgba(0,0,0,.8)}
+#emu-root .inst2 .menu>button{all:unset;box-sizing:border-box;padding:7px 10px;border-radius:8px;font-size:13px;color:var(--tx);cursor:pointer}
+#emu-root .inst2 .menu>button:hover{background:var(--panel2)}
+#emu-root .inst2 .menu>button.dng{color:#fca5a5}
+#emu-root .inst2 .menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+#emu-root .inst2 .menu .px{padding:4px}
+#emu-root .inst2 .menu .nav3{display:flex;gap:6px;padding:4px}
+#emu-root .inst2 .menu .nav3 button{all:unset;flex:1;text-align:center;padding:6px;border-radius:8px;border:1px solid var(--line);cursor:pointer}
+#emu-root .inst2 .menu .nav3 button:hover{background:var(--panel2)}
+#emu-root .inst2 .task{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--mut);border-left:2px solid var(--ac);padding-left:8px}
+#emu-root .inst2 pre{max-height:140px;overflow:auto;font-size:11px;background:var(--bg);padding:8px;border-radius:8px;white-space:pre-wrap}
+#emu-root .stats{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))!important;gap:12px!important}
+
+#emu-root .app{display:block!important}
+#emu-root .nav{display:flex!important;flex-direction:row!important;align-items:center!important;flex-wrap:wrap;gap:4px!important;position:static!important;width:auto!important;height:auto!important;max-height:none!important;padding:8px 6px!important;margin:0 0 12px!important;border:0!important;border-bottom:1px solid var(--line)!important;background:transparent!important;overflow:visible!important}
+#emu-root .nav .brand{padding:0 14px 0 4px!important;margin:0!important}
+#emu-root .nav button{white-space:nowrap}
+#emu-root .nav button.on{background:rgba(124,140,255,.14)!important;box-shadow:inset 0 -2px 0 var(--ac)!important}
+#emu-root .nav .sp{flex:1!important}
+#emu-root .hostbox{display:flex!important;align-items:center;gap:12px;padding:6px 12px!important;margin:0!important;min-width:0;width:auto!important}
+#emu-root .hostbox .bar{width:90px;flex:none}
+#emu-root .hostbox .chips{display:flex;gap:6px;margin:0!important}
+#emu-root main{max-width:none!important;padding:6px 8px 60px!important}
+#emu-root .inst2 .acts2{display:flex;flex-wrap:wrap;gap:4px;margin-top:-2px}
+#emu-root .inst2 .acts2 button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;font-size:11.5px;color:var(--mut);cursor:pointer;background:var(--bg);border:1px solid var(--line)}
+#emu-root .inst2 .acts2 button:hover{color:var(--tx);border-color:var(--ac);background:rgba(124,140,255,.1)}
+#emu-root .inst2 .acts2 svg{width:13px;height:13px}
+#emu-root .inst2 .acts2{gap:3px;flex-wrap:nowrap}
+#emu-root .inst2 .acts2 button{padding:4px 7px;font-size:11px;gap:4px}
+#emu-root .inst2 .acts2 svg{width:12px;height:12px}
+#emu-root .nav{flex-wrap:nowrap!important}
+#emu-root .nav .hostbox{margin-left:auto!important}
+#emu-root,#emu-root .app,#emu-root main,#emu-root .cm-wrap,#emu-root #emu-mode-ig,#emu-root #emu-mode-miner{min-width:0!important;max-width:100%!important;overflow-x:clip}
+#emu-root .top{flex-wrap:wrap!important;gap:12px!important}
+#emu-root .top>div:first-child{min-width:0;flex:1 1 280px}
+#emu-root .top .row{flex-wrap:wrap!important;margin:0!important;justify-content:flex-end}
+#emu-root .top .search{min-width:0!important;width:min(240px,100%)}
+#emu-root .stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important}
+#emu-root .cards{grid-template-columns:repeat(auto-fill,minmax(min(236px,100%),1fr))!important}
+#emu-root .inst2{min-width:0}
+#emu-root .inst2 .acts{flex-wrap:wrap}
+#emu-root .inst2 .acts .b{flex:1 1 auto;min-width:0;white-space:nowrap}
+#emu-root .inst2 .acts2{flex-wrap:wrap!important}
+#emu-root .inst2 .sub{overflow-wrap:anywhere}
+#emu-root .bulk{overflow:visible}
+#emu-root .nav{flex-wrap:wrap!important}
+#emu-root .nav .hostbox{margin-left:0!important}
+`;
+    emuRoot.appendChild(st2);
     var wrap = document.createElement('div');
     wrap.innerHTML = `</head><body>
 <svg width="0" height="0" style="position:absolute"><defs>
@@ -58,6 +157,16 @@
   <div class="top"><div><h1>Instances</h1><div class="sub">Android containers running on this machine</div></div>
    <div class="row" style="margin:0;flex-wrap:nowrap"><input class="search" id="emu-q" type="text" name="emu-inst-filter-x9" autocomplete="off" readonly onfocus="this.removeAttribute('readonly')" data-lpignore="true" data-1p-ignore="true" data-form-type="other" autocapitalize="off" spellcheck="false" placeholder="Search instances…" oninput="EmuDash.refresh()"><button class="b dng" id="emu-stopall" onclick="EmuDash.stopAll()" title="Stop every running instance"><svg><use href="#emu-i-stop"/></svg>Stop all</button><button class="b pri" onclick="EmuDash.openCreate()"><svg><use href="#emu-i-plus"/></svg>New instance</button></div></div>
   <div class="stats" id="emu-stats"></div>
+  <div class="bulk" id="emu-bulk">
+   <label class="selall"><input type="checkbox" id="emu-selall"><span>Select all</span></label>
+   <span class="selcount" id="emu-selcount">0 selected</span>
+   <span class="sp"></span>
+   <button class="b sm" data-bulk="start" title="Start the selected instances"><svg><use href="#emu-i-play"/></svg>Start</button>
+   <button class="b sm" data-bulk="stop" title="Stop the selected instances"><svg><use href="#emu-i-stop"/></svg>Stop</button>
+   <button class="b sm" data-bulk="restart" title="Restart the selected instances"><svg><use href="#emu-i-re"/></svg>Restart</button>
+   <button class="b sm warn" data-bulk="reset" title="Wipe every app's data and turn the selected instances into NEW devices (model, fingerprint, MAC, serial, IMEI, SIM, ANDROID_ID, GAID)">Reset device</button>
+   <button class="b sm" data-bulk="tune" title="Faster + lighter: no animations, capped background processes, 1.5 GB container cap">Speed up</button>
+  </div>
   <div class="cards" id="emu-insts"></div>
  </section>
 
@@ -109,11 +218,11 @@
   <label>Width<input id="emu-n_w" type="number" value="720"></label>
   <label>Height<input id="emu-n_h" type="number" value="1280"></label>
   <label>DPI<input id="emu-n_dpi" type="number" value="280"></label>
-  <label>FPS<input id="emu-n_fps" type="number" value="30"></label>
+  <label>FPS<input id="emu-n_fps" type="number" value="60"></label>
   <label>RAM limit (MB)<input id="emu-n_mem" type="number" value="4096"></label>
   <label>CPU limit<input id="emu-n_cpu" type="number" value="4"></label>
  </div>
- <label class="chk" style="margin-top:14px"><input id="emu-n_gpu" type="checkbox">GPU mode: host</label>
+ <label class="chk" style="margin-top:14px"><input id="emu-n_gpu" type="checkbox" checked>GPU mode: host <span class="muted">(recommended — guest mode renders on the CPU)</span></label>
   <div class="grid2" style="margin-top:12px">
    <label>SIM preset<select id="emu-n_preset"></select></label>
    <label>Device profile<select id="emu-n_device"></select></label>
@@ -161,6 +270,27 @@
  </div>
  <div class="row"><button class="b sm" onclick="EmuDash.sendSMS()">Inject SMS</button><button class="b sm" onclick="EmuDash.simCall()">Simulate call</button></div>
 </div></div>
+<div class="modal" id="emu-proxyModal" onclick="EmuDash.if(event.target===this)EmuDash.closeProxy()"><div class="card" style="width:min(560px,100%)">
+ <h3><span id="emu-px_title">Proxy</span> <button class="b sm ic" style="margin-left:auto" onclick="EmuDash.closeProxy()"><svg><use href="#emu-i-x"/></svg></button></h3>
+ <div class="muted" id="emu-px_note" style="margin-bottom:12px">All app traffic egresses through this proxy only while connected from this UI.</div>
+ <div class="grid2">
+  <label>Type<select id="emu-px_kind"><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
+  <label>Port<input id="emu-px_port" inputmode="numeric" placeholder="8080"></label>
+ </div>
+ <label style="margin-top:12px">Host<input id="emu-px_host" placeholder="proxy.example.com" autocomplete="off" spellcheck="false"></label>
+ <div class="grid2" style="margin-top:12px">
+  <label>User <span class="muted">(optional)</span><input id="emu-px_user" autocomplete="off" spellcheck="false"></label>
+  <label>Password <span class="muted">(optional)</span><input id="emu-px_pass" type="password" autocomplete="new-password"></label>
+ </div>
+ <pre id="emu-px_result" hidden style="margin-top:12px"></pre>
+ <div class="row" style="margin-top:16px;flex-wrap:wrap;justify-content:flex-start">
+  <button class="b pri" onclick="EmuDash.pxApply()">Apply &amp; connect</button>
+  <button class="b" onclick="EmuDash.pxTest()">Test</button>
+  <button class="b" onclick="EmuDash.pxSaved()">Load saved</button>
+  <button class="b dng" onclick="EmuDash.proxyOff()">Disconnect</button>
+ </div>
+ <div class="muted" style="margin-top:10px;font-size:11.5px">Test checks the credential from the host and reports the exit IP the device will present — no device is touched.</div>
+</div></div>
 <div class="modal" id="emu-labModal" onclick="EmuDash.if(event.target===this)EmuDash.closeLab()"><div class="card" style="width:min(640px,100%)">
  <h3><span id="emu-lb_title">Device Lab</span> <button class="b sm ic" style="margin-left:auto" onclick="EmuDash.closeLab()"><svg><use href="#emu-i-x"/></svg></button></h3>
  <div class="muted" style="margin-bottom:10px">Genymotion widgets, live — no recreate. Camera / fingerprint / sensors have no HAL in Redroid: Caps shows the truth.</div>
@@ -179,7 +309,7 @@
  <div class="grid2" style="margin-top:12px">
   <div><b>Dev tools</b><div class="row"><button class="b sm" onclick="EmuDash.devT('showTouches')">Touches</button><button class="b sm" onclick="EmuDash.devT('layoutBounds')">Bounds</button><button class="b sm" onclick="EmuDash.devT('overdraw')">Overdraw</button><button class="b sm" onclick="EmuDash.devT('dontKeepActivities')">NoKeep</button></div></div>
   <div><b>Root / Power</b><div class="row"><button class="b sm" onclick="EmuDash.setRoot(1)">adb root</button><button class="b sm" onclick="EmuDash.setRoot(0)">adb unroot</button><button class="b sm" onclick="EmuDash.setRes()">RAM/CPU</button></div>
-   <div class="row" style="margin-top:6px"><input id="emu-lb_mem" type="number" placeholder="RAM MB" style="width:90px"><input id="emu-lb_cpu" type="number" step="0.5" placeholder="CPUs" style="width:80px"></div></div>
+   <div class="row" style="margin-top:6px"><input id="emu-lb_mem" type="number" placeholder="RAM MB" style="width:90px"><input id="emu-lb_cpu" type="number" step="0.5" placeholder="CPUs" style="width:80px"><button class="b sm" onclick="EmuDash.setResAll()" title="Apply these limits to every IG instance">All</button><button class="b sm" onclick="EmuDash.resDefaults()" title="Fill the host-derived recommended values">Auto</button></div><div class="muted" id="emu-lb_res" style="margin-top:4px"></div></div>
  </div>
  <div style="margin-top:12px"><b>Humanize</b> <span class="muted" id="emu-lb_hucounts"></span><div class="row"><input id="emu-lb_huc" type="number" value="10" title="contacts" style="width:70px"><input id="emu-lb_hul" type="number" value="15" title="calls" style="width:70px"><input id="emu-lb_hup" type="number" value="3" title="photos" style="width:70px"><button class="b sm pri" onclick="EmuDash.huSeed()">Seed contacts/calls/photos</button></div></div>
  <div style="margin-top:12px"><b>Screen record</b><div class="row"><button class="b sm pri" onclick="EmuDash.recStart()">Start</button><button class="b sm" onclick="EmuDash.recStop()">Stop + download</button><span class="muted" id="emu-lb_rec"></span></div></div>
@@ -221,33 +351,84 @@
       $('gappsnote').innerHTML=i&&i.gapps?'<span class="badge g">GApps included</span> Play Store ready on first boot.':'Plain AOSP image, no Play Store. Build a GApps image in <b>Images &amp; GApps</b>.'}
     $('n_image').onchange=updNote;
 
+    const fmtB=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.round((n||0)/1024)+' KB';
+    let PX={holds:[],pool:[],saved:{}};
+    const holdFor=serial=>(PX.holds||[]).find(x=>String(x.serial)===String(serial));
+    // One compact line per instance; the editor lives in its own modal so it
+    // cannot overflow the "..." menu (it was rendered stacked and clipped).
+    function proxyBar(i){
+      const h=holdFor(i.serial), sv=PX.saved&&PX.saved[i.name];
+      const txt=h?`${h.kind||'http'} · ${h.host}${h.remote_port?':'+h.remote_port:''} · ${fmtB(h.bytes)}`
+        :sv?`saved · ${sv.kind||'http'} ${sv.host}:${sv.port}`
+        :'direct — no proxy';
+      return `<div class="proxybar"><span class="dot ${h?'ok':''}"></span><span class="ptxt" title="${esc(txt)}">${esc(txt)}</span><button class="b sm" onclick="EmuDash.openProxy('${esc(i.name)}','${esc(i.serial||'')}')">${h?'Edit':'Set proxy'}</button></div>`;
+    }
+    const SEL=new Set();let shotTick=0;
+    const memOf=i=>{const m=i.stats&&i.stats.mem&&i.stats.mem.match(/([\d.]+)\s*(\w+)\s*\/\s*([\d.]+)\s*(\w+)/);if(!m)return null;const mb=(v,u)=>parseFloat(v)*(/G/i.test(u)?1024:/K/i.test(u)?1/1024:1);return{used:mb(m[1],m[2]),cap:mb(m[3],m[4])}};
+    const modelOf=i=>{const t=String(i.image||'').replace(/^.*:/,'').replace(/-[0-9a-f]{8}$/,'');return /latest|^\d/.test(t)?'stock':t.toUpperCase()};
     function card(i){
-      const live=i.running&&i.adb;
-      return `<div class="card inst ${i.running?'run':''}" data-inst="${esc(i.name)}" data-running="${i.running&&i.adb?1:0}">
-       <div class="phone"><div class="scr">${live?`<img id="emu-shot-${i.name}" alt="">`:(i.running?'connecting…':'powered off')}</div></div>
-       <div>
-        <div class="ih"><b>${esc(i.name)}</b><span class="badge ${i.running?'on':''}">${live?'<span class="live"></span>':''}${i.running?(live?'online':'adb offline'):esc(i.status)}</span>${/gapps/.test(i.image)?'<span class="badge g">GApps</span>':''}${i.running&&!i.adb?'<span class="badge w">needs connect</span>':''}</div>
-        <div class="kv"><span>Image</span><span class="mono">${esc(i.image.replace('redroid/redroid:',''))}</span>
-         <span>ADB</span><span class="mono">${esc(i.serial||'—')}</span>
-         <span>Display</span><span class="mono">${esc(i.args.filter(a=>/width|height|dpi|fps/.test(a)).map(a=>a.split('=')[1]).join(' · '))}</span>
-         <span>Usage</span><span class="mono">${i.stats?`${esc(i.stats.cpu)} · ${esc(i.stats.mem.split(' / ')[0])}`:'—'}</span></div>
-        <div class="row">${i.running?
-          `<button class="b pri sm" onclick="EmuDash.act(()=>EmuDash.api('instances/${i.name}/scrcpy','POST'),'Opening scrcpy')">${ic('mon')}Open screen</button>
-           <button class="b sm" onclick="EmuDash.act(()=>EmuDash.api('instances/${i.name}/connect','POST'),'adb connected')">${ic('link')}Connect</button>
-           <button class="b sm" onclick="EmuDash.act(()=>EmuDash.api('instances/${i.name}/restart','POST'),'Restarting')">${ic('re')}Restart</button>
-           <button class="b sm" onclick="EmuDash.act(()=>EmuDash.api('instances/${i.name}/stop','POST'),'Stopped')">${ic('stop')}Stop</button>`
-          :`<button class="b pri sm" onclick="EmuDash.act(()=>EmuDash.api('instances/${i.name}/start','POST'),'Starting')">${ic('play')}Start</button>`}
-          <button class="b sm" onclick="EmuDash.logs('${i.name}')">${ic('log')}Logs</button><button class="b sm" onclick="EmuDash.openSpoof('${i.name}')">SIM / Device</button><button class="b sm" onclick="EmuDash.openLab('${i.name}')">Lab</button></div>
-        ${live?`<div class="grp"><button class="b sm ic" title="Back" onclick="EmuDash.key('${i.name}','back')">${ic('back')}</button><button class="b sm ic" title="Home" onclick="EmuDash.key('${i.name}','home')">${ic('home')}</button><button class="b sm ic" title="Recents" onclick="EmuDash.key('${i.name}','recents')">${ic('rec')}</button>
-          <span style="flex:1"></span><button class="b sm dng" onclick="EmuDash.del('${i.name}',0)">${ic('trash')}Remove</button><button class="b sm dng" onclick="EmuDash.del('${i.name}',1)">+ data</button></div>`
-          :`<div class="grp"><span style="flex:1"></span><button class="b sm dng" onclick="EmuDash.del('${i.name}',0)">${ic('trash')}Remove</button><button class="b sm dng" onclick="EmuDash.del('${i.name}',1)">+ data</button></div>`}
-        ${i.task?`<div class="task">${i.task.lines.map(esc).join('<br>')}${i.task.done?'':' <span class="live"></span>'}</div>`:''}
-        <pre id="emu-log-${i.name}" hidden></pre>
-       </div></div>`}
+      const live=i.running&&i.adb,mem=memOf(i),pct=mem?Math.min(100,Math.round(mem.used/mem.cap*100)):0,n=esc(i.name);
+      const state=live?'online':(i.running?'adb offline':'stopped');
+      return `<div class="card inst2 ${live?'run':i.running?'wait':'off'}" data-inst="${n}" data-running="${live?1:0}">
+       <label class="pick" title="Select"><input type="checkbox" data-sel="${n}" ${SEL.has(i.name)?'checked':''}></label>
+       <span class="state ${live?'on':i.running?'wait':''}"><i></i>${state}</span>
+       <div class="thumb" ${live?`onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/scrcpy','POST'),'Opening screen')" title="Open screen"`:''}>${live?`<img id="emu-shot-${n}" alt="">`:`<span>${i.running?'connecting…':'powered off'}</span>`}</div>
+       <div class="meta"><b>${n}</b><span class="mdl">${esc(modelOf(i))}</span>${/gapps/.test(i.image)?'<span class="badge g">GApps</span>':''}${i.conflict?'<span class="badge w" title="No serial: this host port is published by another container">No port</span>':''}</div>
+       <div class="sub mono">${i.conflict?esc('port held by '+i.conflict):esc(i.serial||'—')}</div>
+       <div class="use" title="${mem?Math.round(mem.used)+' MB of '+Math.round(mem.cap)+' MB':''}"><div class="bar"><i class="${pct>85?'hot':''}" style="width:${pct}%"></i></div><span class="mono">${mem?Math.round(mem.used)+' MB':'—'} · ${i.stats?esc(i.stats.cpu):'—'}</span></div>
+       <div class="acts">
+        ${i.running
+          ?`<button class="b sm stop" onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/stop','POST'),'Stopped ${n}')">${ic('stop')}Stop</button>`
+          :`<button class="b sm go" onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/start','POST'),'Starting ${n}')">${ic('play')}Start</button>`}
+        <button class="b sm warn" ${live?'':'disabled'} title="Wipe every app's data and turn this instance into a NEW device (model, fingerprint, MAC, serial, IMEI, SIM, ANDROID_ID, GAID)" onclick="EmuDash.reset('${n}')">Reset</button>
+        <details class="more"><summary class="b sm ic" title="More">⋯</summary><div class="menu">
+          ${i.running?`<button onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/connect','POST'),'adb connected')">Reconnect adb</button>
+          <button onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/tune','POST'),'Tuned ${n}')">Speed up</button>`:''}
+          ${live?`<div class="nav3"><button class="ic" onclick="EmuDash.key('${n}','back')">${ic('back')}</button><button class="ic" onclick="EmuDash.key('${n}','home')">${ic('home')}</button><button class="ic" onclick="EmuDash.key('${n}','recents')">${ic('rec')}</button></div>`:''}
+          <hr><button class="dng" onclick="EmuDash.del('${n}',0)">Remove</button><button class="dng" onclick="EmuDash.del('${n}',1)">Remove + data</button>
+        </div></details>
+       </div>
+       <div class="acts2">
+        ${live?`<button onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/scrcpy','POST'),'Opening screen')">${ic('mon')}Screen</button>`:''}
+        ${i.running?`<button onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/restart','POST'),'Restarting ${n}')">${ic('re')}Restart</button>`:''}
+        <button onclick="EmuDash.logs('${n}')">${ic('log')}Logs</button>
+        <button onclick="EmuDash.openSpoof('${n}')">SIM</button>
+        <button onclick="EmuDash.openLab('${n}')">Lab</button>
+       </div>
+       ${proxyBar(i)}
+       ${i.task&&!i.task.done?`<div class="task">${esc(i.task.lines[i.task.lines.length-1]||'')} <span class="live"></span></div>`:''}
+       <pre id="emu-log-${n}" hidden></pre>
+      </div>`}
+    function syncSel(){
+      const names=new Set(insts.map(i=>i.name));[...SEL].forEach(n=>{if(!names.has(n))SEL.delete(n)});
+      const c=$('selcount');if(c)c.textContent=SEL.size+' selected';
+      const all=$('selall');if(all){all.checked=insts.length>0&&SEL.size===insts.length;all.indeterminate=SEL.size>0&&SEL.size<insts.length}
+      emuRoot.querySelectorAll('[data-bulk]').forEach(b=>b.disabled=!SEL.size)}
+    async function pool(items,n,fn){const out=[];let k=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(k<items.length){const it=items[k++];try{out.push({ok:true,v:await fn(it)})}catch(e){out.push({ok:false,e})}}}));return out}
+    async function bulk(kind){
+      const names=[...SEL];if(!names.length)return toast('Select instances first','bad');
+      const map={start:['Start','POST'],stop:['Stop','POST'],restart:['Restart','POST'],reset:['Reset device on','POST'],tune:['Speed up','POST']};
+      const path={start:'start',stop:'stop',restart:'restart',reset:'reset',tune:'tune'}[kind];
+      const RESET='\n\nEvery app loses its data (IG, browsers, WARP, GMS/GAID) and the phone becomes NEW: model, fingerprint, build date, MAC, serial, IMEI, SIM, ANDROID_ID. ~2-3 min each.';
+      if((kind==='reset'||kind==='stop'||kind==='restart')&&!confirm(`${map[kind][0]} ${names.length} instance${names.length>1?'s':''}?`+(kind==='reset'?RESET:'')))return;
+      toast(`${map[kind][0]} ${names.length}…`);
+      const res=await pool(names,3,n=>api(`instances/${n}/${path}`,'POST',{}));
+      const bad=res.filter(r=>!r.ok);
+      toast(bad.length?`${res.length-bad.length}/${res.length} done — ${bad[0].e.message}`:`Done: ${names.length} instance${names.length>1?'s':''}`,bad.length?'bad':'ok');
+      refresh()}
+    const reset=n=>confirm(`Reset ${n}? Every app loses its data (IG, browsers, WARP, GMS/GAID) and the phone becomes NEW: model, fingerprint, build date, MAC, serial, IMEI, SIM, ANDROID_ID.\n\nTakes ~2-3 min (identity image bake + reboot).`)&&act(async()=>{const r=await api(`instances/${n}/reset`,'POST',{});toast(`${n}: new ${r.model||'device'} — ${r.wiped} app(s) wiped`,'ok')});
+    emuRoot.addEventListener('change',e=>{const t=e.target;
+      if(t.dataset&&t.dataset.sel!==undefined){t.checked?SEL.add(t.dataset.sel):SEL.delete(t.dataset.sel);syncSel()}
+      else if(t.id==='emu-selall'){SEL.clear();if(t.checked)insts.forEach(i=>SEL.add(i.name));emuRoot.querySelectorAll('[data-sel]').forEach(c=>c.checked=SEL.has(c.dataset.sel));syncSel()}});
+    emuRoot.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-bulk]');if(b&&!b.disabled)bulk(b.dataset.bulk)});
     function emuVisible(){var p=emuRoot.closest('.view-panel');return !!(p&&p.classList.contains('active'));}
     async function refresh(){
       if(!emuVisible())return;
-      try{insts=await api('instances')}catch(e){return toast(e.message,'bad')}
+      // Coin Miner instances (Emulator -> Coin Miner) are a separate fleet: the
+      // server already excludes them (server/emu/fleet.js), this keeps them out
+      // of the IG Creator pane even if a route ever hands one over.
+      try{insts=(await api('instances')||[]).filter(i=>!i.miner&&!/^cm-/.test(i.name||''))}catch(e){return toast(e.message,'bad')}
+      try{PX=await api('proxy')}catch(e){PX={holds:[],pool:[]}}
       $('c-inst').textContent=insts.length;{const sb=$('stopall');if(sb)sb.disabled=!insts.some(i=>i.running)}
       const run=insts.filter(i=>i.running).length,gp=insts.filter(i=>/gapps/.test(i.image)).length;
       const mem=insts.reduce((a,i)=>{const m=i.stats&&i.stats.mem.split(' / ')[0].match(/([\d.]+)(\w+)/);return m?a+parseFloat(m[1])*(/G/.test(m[2])?1024:/K/.test(m[2])?1/1024:1):a},0);
@@ -263,7 +444,10 @@
       Object.entries(keep).forEach(([id,t])=>{const p=emuRoot.querySelector('#'+id);if(p){p.textContent=t;p.hidden=false}});
       const opts=insts.filter(i=>i.running).map(i=>`<option>${esc(i.name)}</option>`).join('');
       const c=$('target').value;$('target').innerHTML=opts;if(c)$('target').value=c;
-      insts.filter(i=>i.running&&i.adb).forEach(i=>{const el=$('emu-shot-'+i.name);if(el)el.src=`/api/emu/instances/${i.name}/screenshot?t=${Date.now()}`})}
+      syncSel();
+      // thumbnails are the costly part (one adb screencap each): at most 3 at a time, every 3rd refresh, only cards on screen
+      shotTick=(shotTick+1)%3;
+      if(shotTick===1){const vis=insts.filter(i=>{const c=emuRoot.querySelector(`[data-inst="${i.name}"]`);if(!(i.running&&i.adb&&c))return false;const r=c.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight});pool(vis,3,i=>new Promise(res=>{const el=$('emu-shot-'+i.name);if(!el)return res();el.onload=el.onerror=()=>res();el.src=`/api/emu/instances/${i.name}/screenshot?t=${Date.now()}`}))}}
     async function stopAll(){
       const run=insts.filter(i=>i.running);
       if(!run.length)return toast('No running instances','bad');
@@ -274,6 +458,51 @@
       btn.disabled=false;
       toast(bad.length?`Stopped ${run.length-bad.length}/${run.length} — ${bad[0].reason.message}`:`Stopped ${run.length}`,bad.length?'bad':'ok');
       refresh()}
+    let pxName='', pxSerial='';
+    const pxEl=k=>{const e=document.getElementById('emu-px_'+k);return e?e.value.trim():''};
+    const pxSet=(k,v)=>{const e=document.getElementById('emu-px_'+k);if(e)e.value=(v===undefined||v===null)?'':v};
+    const pxSpec=()=>({kind:pxEl('kind'),host:pxEl('host'),port:pxEl('port'),user:pxEl('user'),pass:pxEl('pass')});
+    const pxResult=txt=>{const el=document.getElementById('emu-px_result');if(!el)return;el.hidden=!txt;el.textContent=txt||''};
+    function openProxy(name,serial){
+      pxName=name;pxSerial=serial||'';
+      document.getElementById('emu-px_title').textContent='Proxy · '+name;
+      pxResult('');
+      const sv=PX.saved&&PX.saved[name];
+      const h=serial?holdFor(serial):null;
+      if(sv){pxSet('kind',sv.kind||'http');pxSet('host',sv.host);pxSet('port',sv.port);pxSet('user',sv.user);pxSet('pass',sv.pass||'')}
+      else if(h){pxSet('kind',h.kind||'http');pxSet('host',h.host);pxSet('port',h.remote_port||'');pxSet('user','');pxSet('pass','')}
+      else {pxSet('kind','http');pxSet('host','');pxSet('port','8080');pxSet('user','');pxSet('pass','')}
+      const badge=h?'<span class="badge on"><span class="live"></span>connected</span> egress is live through this proxy.'
+        :sv?'<span class="badge">saved</span> click Apply &amp; connect to attach it to the emulator.'
+        :'No proxy — the device currently uses this computer\'s IP.';
+      document.getElementById('emu-px_note').innerHTML=badge;
+      document.getElementById('emu-proxyModal').classList.add('on');
+    }
+    const closeProxy=()=>document.getElementById('emu-proxyModal').classList.remove('on');
+    const pxTest=async()=>{
+      const spec=pxSpec(); if(!spec.host){toast('Host is required','bad');return}
+      pxResult('testing…');
+      try{const r=await api('proxy/test','POST',{proxy:spec});
+        pxResult(r.ok?('exit IP  '+r.ip+'\n'+r.kind+' · '+r.ms+' ms'):('failed: '+(r.error||r.status||'no route')));
+        toast(r.ok?'Proxy works — exit '+r.ip:'Proxy failed',r.ok?'ok':'bad');
+      }catch(e){pxResult('failed: '+e.message);toast(e.message,'bad')}
+    };
+    const pxSaved=()=>{const sv=PX.saved&&PX.saved[pxName];if(!sv){toast('No saved proxy for this instance','bad');return}
+      pxSet('kind',sv.kind||'http');pxSet('host',sv.host);pxSet('port',sv.port);pxSet('user',sv.user);pxSet('pass',sv.pass||'');toast('Loaded saved proxy','ok')};
+    const pxApply=async()=>{
+      const spec=pxSpec(); if(!spec.host){toast('Host is required','bad');return}
+      try{
+        const r=await api('proxy/connect','POST',{serial:pxSerial,name:pxName,proxy:spec});
+        if(r.error||r.connected===false)throw new Error(r.error||'proxy not connected');
+        pxResult('connected\nrelay :'+r.port+' → '+r.host+':'+(r.remote_port||spec.port)+'\n'+r.kind);
+        toast('Proxy attached: '+(r.kind||'http')+' '+r.host,'ok');
+        await refresh();
+      }catch(e){pxResult('failed: '+e.message);toast(e.message,'bad')}
+    };
+    const proxyOff=async()=>{
+      try{await api('proxy/disconnect','POST',{serial:pxSerial,name:pxName});pxResult('');toast('Proxy disconnected','ok');closeProxy();await refresh()}
+      catch(e){toast(e.message,'bad')}
+    };
     const key=(n,k)=>act(()=>api(`instances/${n}/input`,'POST',{key:k}));
     const del=(n,d)=>confirm(`Remove ${n}${d?' AND delete its data':''}?`)&&act(()=>api(`instances/${n}?data=${d}`,'DELETE'),'Removed');
     async function logs(n){const el=$('log-'+n);if(!el.hidden){el.hidden=true;return}try{el.textContent=(await api(`instances/${n}/logs`)).log||'(empty)';el.hidden=false}catch(e){toast(e.message,'bad')}}
@@ -332,16 +561,16 @@
         catch(e){toast(`${name}: ${f.name} ✗ ${e.message}`,'bad')}}
       loadApps()}
     const instBox=$('insts');
-    const cardOf=ev=>{const c=ev.target.closest&&ev.target.closest('.inst[data-inst]');return c&&instBox.contains(c)?c:null};
+    const cardOf=ev=>{const c=ev.target.closest&&ev.target.closest('.inst2[data-inst]');return c&&instBox.contains(c)?c:null};
     ['dragenter','dragover'].forEach(e=>instBox.addEventListener(e,ev=>{
       if(!(ev.dataTransfer&&[...ev.dataTransfer.types].includes('Files')))return;
       ev.preventDefault();const c=cardOf(ev);
-      instBox.querySelectorAll('.inst.dropping').forEach(x=>{if(x!==c)x.classList.remove('dropping')});
+      instBox.querySelectorAll('.inst2.dropping').forEach(x=>{if(x!==c)x.classList.remove('dropping')});
       if(c&&c.dataset.running==='1'){c.classList.add('dropping');ev.dataTransfer.dropEffect='copy'}else ev.dataTransfer.dropEffect='none'}));
-    instBox.addEventListener('dragleave',ev=>{if(!instBox.contains(ev.relatedTarget))instBox.querySelectorAll('.inst.dropping').forEach(x=>x.classList.remove('dropping'))});
+    instBox.addEventListener('dragleave',ev=>{if(!instBox.contains(ev.relatedTarget))instBox.querySelectorAll('.inst2.dropping').forEach(x=>x.classList.remove('dropping'))});
     instBox.addEventListener('drop',ev=>{
       if(!(ev.dataTransfer&&ev.dataTransfer.files.length))return;
-      ev.preventDefault();instBox.querySelectorAll('.inst.dropping').forEach(x=>x.classList.remove('dropping'));
+      ev.preventDefault();instBox.querySelectorAll('.inst2.dropping').forEach(x=>x.classList.remove('dropping'));
       const c=cardOf(ev);if(!c)return;
       if(c.dataset.running!=='1')return toast(`${c.dataset.inst} is not running — start it first`,'bad');
       dropInstall(c.dataset.inst,[...ev.dataTransfer.files])});
@@ -485,6 +714,15 @@
       await api(`instances/${lbName}/devtools`,'POST',{[k]:on});toast(k+' → '+(on?'on':'off'),'ok')}catch(e){toast(e.message,'bad')}}
     async function setRoot(on){try{const r=await api(`instances/${lbName}/root`,'POST',{enable:!!on});toast('whoami: '+(r.whoami||'?'),'ok')}catch(e){toast(e.message,'bad')}}
     async function setRes(){try{const r=await api(`instances/${lbName}/resources`,'POST',{memory:$('lb_mem').value||undefined,cpus:$('lb_cpu').value||undefined});toast('Resources updated','ok')}catch(e){toast(e.message,'bad')}}
+    // Fleet-wide RAM/CPU: one call, `docker update` per instance (works on stopped
+    // containers too, so a whole fleet can be re-sized without booting anything).
+    async function setResAll(){try{const r=await api('resources','POST',{memory:$('lb_mem').value||undefined,cpus:$('lb_cpu').value||undefined});
+      const bad=(r.results||[]).filter(x=>!x.ok);
+      toast(`Resources → ${r.applied}/${r.total} ${r.note||''}${bad.length?` · failed: ${bad.map(b=>b.name).join(',')}`:''}`,bad.length?'bad':'ok')}catch(e){toast(e.message,'bad')}}
+    async function resDefaults(){try{const r=await api('resources');
+      if($('emu-lb_mem'))$('emu-lb_mem').value=r.defaults.memMb;if($('emu-lb_cpu'))$('emu-lb_cpu').value=r.defaults.cpus;
+      const n=$('emu-lb_res');if(n)n.textContent=`host ${r.host.memMb} MB / ${r.host.cpus} threads${r.host.dri?' · GPU /dev/dri':' · no /dev/dri (software GL)'} → recommended ${r.defaults.memMb} MB / ${r.defaults.cpus} cpu`;
+      toast('Recommended limits filled','ok')}catch(e){toast(e.message,'bad')}}
     async function huSeed(){try{const r=await api(`instances/${lbName}/humanize`,'POST',{contacts:+$('lb_huc').value,calls:+$('lb_hul').value,photos:+$('lb_hup').value});
       $('lb_log').hidden=false;$('lb_log').textContent=(r.log||[]).join('\n').slice(0,2000)+'\ncounts: '+JSON.stringify(r.counts||{});
       toast('Humanized','ok')}catch(e){toast(e.message,'bad')}}
@@ -496,8 +734,7 @@
       // Chrome can autofill a saved value (e.g. a phone number) here and hide every card: wipe anything the user did not type.
       [0,300,1000,2500,5000].forEach(ms=>setTimeout(()=>{if(!typed&&q.value){q.value='';refresh()}},ms))}}loadSys();loadImages();loadLib();loadSpoofMeta();refresh().then(loadApps);
     setInterval(function(){if(emuVisible())refresh();},10000);window.addEventListener('hashchange',function(){setTimeout(function(){if(emuVisible()){refresh();loadSys();}},50)});setTimeout(function(){if(emuVisible()){refresh();loadSys();}},800);setInterval(function(){if(emuVisible())loadSys();},30000);
-
-    var EmuDash={stopAll:stopAll,appAct:appAct,openLab:openLab,openSpoof:openSpoof,installLib:installLib,act:act,key:key,del:del,logs:logs,api:api,applySpoof:applySpoof,build:build,closeCreate:closeCreate,closeLab:closeLab,closeSpoof:closeSpoof,createInst:createInst,devT:devT,huSeed:huSeed,installAllRunning:installAllRunning,installPath:installPath,loadApps:loadApps,loadCaps:loadCaps,loadLib:loadLib,netT:netT,openCreate:openCreate,quickIG:quickIG,randomizeSpoof:randomizeSpoof,recStart:recStart,recStop:recStop,recreateSpoof:recreateSpoof,refresh:refresh,resetBat:resetBat,resetDisp:resetDisp,sendSMS:sendSMS,setBat:setBat,setDisp:setDisp,setLoc:setLoc,setRes:setRes,setRoot:setRoot,simCall:simCall,startRoute:startRoute,stopRoute:stopRoute,verifySpoof:verifySpoof};window.EmuDash=EmuDash;
+    var EmuDash={reset:reset,bulk:bulk,proxyOff:proxyOff,pxSpec:pxSpec,pxSaved:pxSaved,pxTest:pxTest,pxApply:pxApply,openProxy:openProxy,closeProxy:closeProxy,stopAll:stopAll,appAct:appAct,openLab:openLab,openSpoof:openSpoof,installLib:installLib,act:act,key:key,del:del,logs:logs,api:api,applySpoof:applySpoof,build:build,closeCreate:closeCreate,closeLab:closeLab,closeSpoof:closeSpoof,createInst:createInst,devT:devT,huSeed:huSeed,installAllRunning:installAllRunning,installPath:installPath,loadApps:loadApps,loadCaps:loadCaps,loadLib:loadLib,netT:netT,openCreate:openCreate,quickIG:quickIG,randomizeSpoof:randomizeSpoof,recStart:recStart,recStop:recStop,recreateSpoof:recreateSpoof,refresh:refresh,resetBat:resetBat,resetDisp:resetDisp,sendSMS:sendSMS,setBat:setBat,setDisp:setDisp,setLoc:setLoc,setRes:setRes,setResAll:setResAll,resDefaults:resDefaults,setRoot:setRoot,simCall:simCall,startRoute:startRoute,stopRoute:stopRoute,verifySpoof:verifySpoof};window.EmuDash=EmuDash;
   }
   function boot() {
     if (!document.getElementById('emu-root')) return;
