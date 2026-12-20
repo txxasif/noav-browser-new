@@ -551,16 +551,11 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
         .map(r => String(r).trim().toUpperCase()).filter(r => /^\d{4,}X*$/.test(r)).slice(0, 80);
       let zenexKey = '';
       try { zenexKey = String(JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'data', 'igv2_zenex.json'), 'utf8')).key || ''); } catch (e) {}
-      if (addNumber && (!zenexKey || !numberRanges.length)) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
-          status: 'ERROR',
-          error: !zenexKey ? 'Add number needs a Zenex key (save it on the OTP Lab page first).'
-                           : 'Add number needs at least one range (pick them on the OTP Lab Ranges tab).'
-        }));
-        releaseStart();
-        return;
-      }
+      // Add number now defaults to the manual-process flow learned on 2026-12-19:
+      // random BD number -> 2FA SMS prompt closed without a code -> Contact info auto-add
+      // -> temp email deleted -> Authenticator app 2FA enabled with the secret stored.
+      // No Zenex key / ranges are required. (Old Zenex flow is still reachable by
+      // setting META_PHONE_TOTP=0 in the worker env.)
       const numberStripCc = String(opts.number_strip_cc || '').replace(/\D/g, '').slice(0, 4);
       const numberTimeout = Math.max(30, Math.min(900, parseInt(opts.number_timeout, 10) || 240));
       const numberMaxResend = Math.max(0, Math.min(60, parseInt(opts.number_max_resend, 10) || 20));
@@ -632,7 +627,9 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
             ...(newUsername ? { META_NEW_USERNAME: newUsername } : {}),
             ...(opts.horizon === true && workerMode === 'meta-only' ? { META_HORIZON: '1' } : {}),
             ...(addNumber ? {
-              META_ADD_NUMBER: '1', ZENEX_KEY: zenexKey, META_NUMBER_RANGES: numberRanges.join(','),
+              META_ADD_NUMBER: '1', META_PHONE_TOTP: '1',
+              ...(zenexKey ? { ZENEX_KEY: zenexKey } : {}),
+              ...(numberRanges.length ? { META_NUMBER_RANGES: numberRanges.join(',') } : {}),
               META_NUMBER_STRIP_CC: numberStripCc, META_NUMBER_MAX_RESEND: String(numberMaxResend), META_NUMBER_TIMEOUT: String(numberTimeout)
             } : {})
           })
@@ -1175,4 +1172,3 @@ module.exports = function handleMeta(req, res, urlObj, pathname, ctx) {
 
   return false;
 };
-

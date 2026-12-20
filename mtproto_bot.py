@@ -1351,6 +1351,98 @@ class MtprotoTasklyBot:
         self.log("[tg] ❌ bot sent no email code in time")
         return ""
 
+    def request_extra_email_code(self, timeout: float = 150.0):
+        """Press "📧 Get extra email code for 2FA" and read the code the bot sends.
+
+        Verified live 2026-12-19 (PayGo, tg_1): during Instagram 2FA setup the
+        Accounts Center asks "Check your email / Enter the code we sent to …".
+        The task's mailbox lives on the bot side, so the ONLY code source is this
+        button. The bot replies:
+            "⏳ Requesting the code from email, please wait up to 2 minutes...",
+            "👆 Enter this code in Instagram, then send your 2FA key.",
+            "<6-8 digit code>"
+        Returns the fresh code (id > the id at press time — stale codes ignored),
+        else "".
+        """
+        before_id = self._last_id()
+        sent = False
+        # The reply keyboard is replaced asynchronously after the signup
+        # Get-code press. 3×1.5 s was too short and produced the false
+        # "'Get extra email code for 2FA' key not visible" the moment the bot
+        # moved to the 2FA-key prompt. Give it up to 12 s, then say WHY the
+        # keyboard is missing (expired task vs. wrong prompt) instead of just
+        # returning an empty string.
+        _btn_deadline = time.time() + 12.0
+        while time.time() < _btn_deadline:
+            try:
+                btns, _msg = self._buttons(limit=20)
+            except Exception:
+                btns = []
+            hit = next((b for b in (btns or []) if "extra email code" in _norm_btn(b)), None)
+            if hit:
+                self._send(hit)
+                sent = True
+                self.log(f"[tg] requested 2FA extra email code via '{hit}'")
+                break
+            time.sleep(1.5)
+        if not sent:
+            last = (self._last_text() or "").strip()
+            low = last.lower()
+            self.log(
+                "[tg] 'Get extra email code for 2FA' key not visible after 12s"
+                + (f" — last bot message: {last[:120]}" if last else "")
+            )
+            if any(c in low for c in ("time's up", "time’s up", "action cancelled",
+                                      "action canceled", "task cancelled", "task canceled",
+                                      "limit is reached", "not enough balance")):
+                raise RuntimeError(f"bot_task_expired: {last[:120]}")
+            raise RuntimeError(
+                "bot_2fa_prompt_missing: 'Get extra email code for 2FA' keyboard not visible "
+                f"(last={last[:90] or 'empty'})"
+            )
+        deadline = time.time() + max(30.0, float(timeout))
+        last_tap = time.time()
+        while time.time() < deadline:
+            time.sleep(1.5)
+            found = []
+            try:
+                for m in self._messages(limit=10):
+                    mid = int(getattr(m, "id", 0) or 0)
+                    if getattr(m, "out", False) or mid <= int(before_id or 0):
+                        continue
+                    t = (getattr(m, "text", "") or "").replace("`", "")
+                    if t.strip():
+                        found.append((mid, t))
+            except Exception:
+                continue
+            for _mid, t in sorted(found):
+                low = t.lower()
+                if any(c in low for c in ("time's up", "time’s up", "action cancelled",
+                                          "action canceled", "task cancelled", "task canceled")):
+                    self.log(f"[tg] task cancelled while waiting for extra email code: {t[:80]}")
+                    raise RuntimeError(f"bot_task_expired: {t[:120]}")
+                if ("didn't arrive" in low or "did not arrive" in low
+                        or "may have already set up 2fa" in low):
+                    self.log("[tg] bot reports the 2FA email code did not arrive")
+                    return ""
+                mm = re.search(r"(?<!\d)(\d{6,8})(?!\d)", t)
+                if mm:
+                    code = mm.group(1)
+                    self.log(f"[tg] ⚡ extra email code from bot: ****{code[-2:]}")
+                    return code
+            # One gentle re-tap if the bot stayed completely silent for 30s.
+            if time.time() - last_tap >= 30.0 and not found:
+                try:
+                    btns, _msg = self._buttons(limit=12)
+                    hit = next((b for b in (btns or []) if "extra email code" in _norm_btn(b)), None)
+                    if hit:
+                        self._send(hit)
+                        last_tap = time.time()
+                except Exception:
+                    pass
+        self.log("[tg] ❌ bot sent no 2FA extra email code in time")
+        return ""
+
     def press_get_code(self, wait: float = 6.0):
         """Press 📥 Get code to advance the bot past its email step.
 

@@ -3,9 +3,9 @@
 export function modalHtml() {
   return `
   <!-- 3. GENERATE KEYS MODAL -->
-  <div id="generateModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm hidden">
-    <div class="glass-card w-full max-w-lg p-6 rounded-2xl border border-white/10 shadow-2xl relative">
-      <div class="flex justify-between items-center mb-5 pb-3 border-b border-white/10">
+  <div id="generateModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 hidden">
+    <div class="surface-modal w-full max-w-lg p-6 rounded-2xl shadow-2xl relative">
+      <div class="flex justify-between items-center mb-5 pb-3 border-b border-[#21262D]">
         <h3 class="text-lg font-bold text-white">Generate License Keys</h3>
         <button onclick="closeGenerateModal()" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
       </div>
@@ -27,6 +27,7 @@ export function modalHtml() {
             <label class="block text-slate-400 font-semibold mb-1">Plan</label>
             <select id="genPlan" class="w-full bg-dark-900 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500">
               <option value="3 Days Trial Pass">3 Days Trial / Pass (3 Days)</option>
+              <option value="7 Days Pass">7 Days Pass (7 Days)</option>
               <option value="1 Month Pro" selected>1 Month Pro (30 Days)</option>
               <option value="3 Months Pro">3 Months Pro (90 Days)</option>
               <option value="1 Year VIP">1 Year VIP (365 Days)</option>

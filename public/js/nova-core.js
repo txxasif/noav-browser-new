@@ -87,6 +87,7 @@ function initThemeNav() {
   //   #/meta  #/ig  #/tg/taskly  #/tg/paygo  #/tg/fastpay  #/manager  #/guide
   const VIEW_ROUTES = {
     'view-meta-creator': '#/meta',
+    'view-metav2': '#/metav2',
     'view-ig-creator': '#/ig',
     'view-igv2': '#/igv2',
     'view-igv3': '#/igv3',
@@ -98,6 +99,7 @@ function initThemeNav() {
     'view-otp4': '#/otp4',
     'view-otpcheck': '#/otpcheck',
     'view-horizon': '#/horizon',
+    'view-insta2fa': '#/insta2fa',
     'view-proxy': '#/proxy',
     'view-emu': '#/emu',
     'view-ig-checker': '#/igcheck',
@@ -310,10 +312,12 @@ document.addEventListener('DOMContentLoaded', () => {
           const tgSub = document.getElementById('tg-submenu');
           const tgmTab = document.querySelector('button[data-view="view-tg-manager"]');
           const guideTab = document.querySelector('button[data-view="view-guide"]');
+          const insta2faTab = document.querySelector('button[data-view="view-insta2fa"]');
           if (tgToggle) tgToggle.style.display = 'none';
           if (tgSub) tgSub.style.display = 'none';
           if (tgmTab) tgmTab.style.display = 'none';
           if (guideTab) guideTab.style.display = 'none';
+          if (insta2faTab) insta2faTab.style.display = 'none';
         }
       }
     })

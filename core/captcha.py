@@ -1608,10 +1608,26 @@ class CaptchaMixin:
         if not self._extension_active():
             self.log("[🧩] Visual AI extension not active in this browser context.")
             return False
+        if str(os.environ.get("META_DEBUG_CHECKPOINT", "")) == "1":
+            try:
+                self.log(f"[debug-eye] monitor {page.url[:140]} | {' '.join((page.inner_text('body') or '').split())[:300]}")
+            except Exception:
+                pass
         return super()._wait_for_extension_solve(page, timeout=timeout)
 
     def _solve_captcha_ordered(self, page):
         """Try solvers in dashboard order; True when the check clears."""
+        # Meta's checkpoint now renders its own image captcha ("Confirm that you're
+        # human" -> digits image + Code field + "Can't read this text?"), not Google
+        # reCAPTCHA. The Visual-AI extension cannot touch it; RapidOCR can. Try the
+        # image captcha FIRST when that screen is up (saves the extension's 25s spin).
+        try:
+            body0 = (page.inner_text("body") or "").lower()
+            if any(k in body0 for k in ("can't read this text", "hear this code",
+                                        "enter the code from the image")) and self._solve_image_captcha(page):
+                return True
+        except Exception:
+            pass
         for solver in self._captcha_order():
             try:
                 if not self._has_human_check(page):
@@ -1647,11 +1663,15 @@ class CaptchaMixin:
             self.log(f"[⚠️] Image captcha error in ordered solver: {exc}")
         return False
 
-    def _solve_image_captcha(self, page, max_attempts: int = 3) -> bool:
+    def _solve_image_captcha(self, page, max_attempts: int = 8) -> bool:
         """OCR Instagram/Meta 'enter the code from the image' captcha with RapidOCR."""
         try:
             if not page.get_by_text("Enter the code from the image", exact=False).is_visible():
-                return False
+                # Meta's own checkpoint wording (verified 2026-12-19):
+                # "Confirm that you're human / Can't read this text? Hear this code / Get a new code".
+                _body0 = (page.inner_text("body") or "").lower()
+                if not any(k in _body0 for k in ("can't read this text", "hear this code")):
+                    return False
         except Exception:
             return False
         try:
@@ -1701,19 +1721,57 @@ class CaptchaMixin:
                 self.log(f'[⚠️] RapidOCR inference error: {exc}')
                 return False
 
-            # Direct recognizer with multi-padding bounding box crop
-            # Instagram captchas are 6 characters with blank side margins and thin scratch lines
+            def _refresh_cap():
+                """Ask Meta for a fresh captcha image (Get a new code)."""
+                for rel_sel in (
+                    'button:has-text("Get a new code")',
+                    '[role="button"]:has-text("Get a new code")',
+                    'a:has-text("Get a new code")',
+                    'button[aria-label*="new code" i]',
+                    '[role="button"][aria-label*="new code" i]',
+                    'a:has-text("can\'t read this text")',
+                    'button:has-text("can\'t read this text")',
+                    '[role="button"]:has-text("can\'t read this text")',
+                    'a:has-text("Try another code")',
+                    'button:has-text("Try another code")',
+                ):
+                    try:
+                        r = page.locator(rel_sel).first
+                        if r.count() > 0 and r.is_visible():
+                            r.click()
+                            page.wait_for_timeout(1800)
+                            return True
+                    except Exception:
+                        pass
+                try:
+                    loc = page.get_by_text("Get a new code", exact=False)
+                    for _i in range(min(loc.count(), 4)):
+                        if loc.nth(_i).is_visible():
+                            loc.nth(_i).click()
+                            page.wait_for_timeout(1800)
+                            return True
+                except Exception:
+                    pass
+                return False
+
+            # Direct recognizer with multi-padding bounding box crop + ENSEMBLE.
+            # Meta's checkpoint captcha (2026-12-19) is heavily struck through;
+            # a single high-confidence read is often wrong. Run several
+            # thresholds x padding crops and take the majority 6-char prefix.
             candidates = []
+            votes = {}
             try:
                 import cv2
                 img_arr = cv2.imread(png)
-                if img_arr is not None:
+                if img_arr is not None and hasattr(ocr_engine, "text_recognizer"):
                     gray = cv2.cvtColor(img_arr, cv2.COLOR_BGR2GRAY)
-                    _, thresh = cv2.threshold(gray, 200, 255, cv2.THRESH_BINARY_INV)
-                    pts = cv2.findNonZero(thresh)
-                    if pts is not None and hasattr(ocr_engine, "text_recognizer"):
+                    for thr in (160, 180, 200, 220):
+                        _, thresh = cv2.threshold(gray, thr, 255, cv2.THRESH_BINARY_INV)
+                        pts = cv2.findNonZero(thresh)
+                        if pts is None:
+                            continue
                         x, y, w, h = cv2.boundingRect(pts)
-                        for pad in (5, 2, 8, 0, 10):
+                        for pad in (0, 2, 4, 6, 8, 10):
                             x0 = max(0, x - pad)
                             y0 = max(0, y - pad)
                             w0 = min(img_arr.shape[1] - x0, w + 2 * pad)
@@ -1721,13 +1779,24 @@ class CaptchaMixin:
                             crop = img_arr[y0:y0 + h0, x0:x0 + w0]
                             rec_res, _ = ocr_engine.text_recognizer(crop)
                             if rec_res and rec_res[0] and rec_res[0][0]:
-                                cand = "".join(c for c in str(rec_res[0][0]) if c.isalnum())
+                                raw_txt = str(rec_res[0][0])
+                                cand = "".join(c for c in raw_txt if c.isascii() and c.isalnum())
                                 conf = float(rec_res[0][1]) if len(rec_res[0]) > 1 else 0.5
                                 candidates.append((len(cand) == 6, conf, cand))
+                                if len(cand) >= 6:
+                                    key6 = cand[:6]
+                                    slot = votes.setdefault(key6, [0, 0.0])
+                                    slot[0] += 1
+                                    slot[1] += conf
             except Exception as ocr_crop_exc:
                 self.log(f'[⚠️] OCR crop note: {ocr_crop_exc}')
 
-            if candidates:
+            if votes:
+                best_key = max(votes.items(), key=lambda kv: (kv[1][0], kv[1][1]))[0]
+                result = [[None, best_key, votes[best_key][1] / max(1, votes[best_key][0])]]
+                self.log(f'[🧠] OCR ensemble: {len(candidates)} reads -> "{best_key}" '
+                         f'(votes={votes[best_key][0]})')
+            elif candidates:
                 candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
                 best_cand = candidates[0]
                 result = [[None, best_cand[2], best_cand[1]]]
@@ -1747,23 +1816,7 @@ class CaptchaMixin:
             # refresh the image rather than submitting a guaranteed-rejected code!
             if (not code or len(code) < 6) and attempt < (max_attempts - 1):
                 self.log(f'[⚠️] Decoded code "{code}" incomplete (<6 chars, attempt {attempt + 1}/{max_attempts}) — refreshing image…')
-                for rel_sel in (
-                    'a:has-text("can\'t read this text")',
-                    'button:has-text("can\'t read this text")',
-                    '[role="button"]:has-text("can\'t read this text")',
-                    'button[aria-label*="new code" i]',
-                    'button[aria-label*="reload" i]',
-                    'a:has-text("Try another code")',
-                    'button:has-text("Try another code")',
-                ):
-                    try:
-                        r = page.locator(rel_sel).first
-                        if r.count() > 0 and r.is_visible():
-                            r.click()
-                            page.wait_for_timeout(2000)
-                            break
-                    except Exception:
-                        pass
+                _refresh_cap()
                 continue
 
             if not code:
@@ -1877,6 +1930,7 @@ class CaptchaMixin:
                     return True
                 if any(err in body_now for err in ("incorrect code", "try again", "wrong code", "invalid code")):
                     self.log(f'[⚠️] Captcha code "{code}" was rejected; retrying with refreshed image…')
+                    _refresh_cap()
                     break
 
         return False
@@ -2204,6 +2258,13 @@ class CaptchaMixin:
             except Exception:
                 pass
             if self._has_human_check(page):
+                if str(os.environ.get("META_DEBUG_CHECKPOINT", "")) == "1":
+                    try:
+                        os.makedirs("/tmp/meta_cp", exist_ok=True)
+                        page.screenshot(path=f"/tmp/meta_cp/{time.strftime('%H%M%S')}.png")
+                        self.log(f"[debug-eye] {page.url[:140]} | {' '.join((page.inner_text('body') or '').split())[:300]}")
+                    except Exception:
+                        pass
                 if _meta_ip_blocked(page):
                     raise MetaCheckpointBlocked(
                         'Meta human-verification checkpoint refused the request '
@@ -2395,6 +2456,54 @@ class CaptchaMixin:
                             return True
                     except Exception:
                         pass
+        except Exception:
+            pass
+
+        try:
+            # 3b. Generic Meta consent interstitial (seen live 2026-12-19 on a BD
+            # residential proxy after the password step): the page carries the
+            # product blurb (e.g. "about releases for Meta Quest, recommendations
+            # and sales") plus "I agree" and "I already have an account", and NO
+            # confirmation-code field. Press the "I agree" button (or tick the
+            # checkbox when the control is a checkbox) so the flow reaches the
+            # email-code screen. Never press "I already have an account".
+            _tb = (page.inner_text("body") or "").lower()
+            if ("i agree" in _tb and "i already have an account" in _tb
+                    and "confirmation code" not in _tb and "enter code" not in _tb):
+                _clicked_agree = False
+                for _nm in ("I agree", "Agree", "I Agree"):
+                    try:
+                        _btn = page.get_by_role("button", name=_nm).first
+                        if _btn.is_visible():
+                            _btn.click()
+                            _clicked_agree = True
+                            break
+                    except Exception:
+                        pass
+                if not _clicked_agree:
+                    try:
+                        page.get_by_text("I agree", exact=True).first.click(timeout=4000)
+                        _clicked_agree = True
+                    except Exception:
+                        pass
+                if not _clicked_agree:
+                    try:
+                        # checkbox form: tick "I agree" then press the submit button
+                        _cb = page.get_by_role("checkbox", name="I agree").first
+                        if _cb.is_visible():
+                            _cb.check()
+                            _clicked_agree = True
+                            for _nm in ("Continue", "Next", "Create account", "Submit"):
+                                _b2 = page.get_by_role("button", name=_nm).first
+                                if _b2.is_visible():
+                                    _b2.click()
+                                    break
+                    except Exception:
+                        pass
+                if _clicked_agree:
+                    self.log('<font color="#00FF00"><b>[✔] Meta: accepted consent ("I agree").</b></font>')
+                    page.wait_for_timeout(4500)
+                    return True
         except Exception:
             pass
 

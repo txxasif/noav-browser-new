@@ -68,8 +68,7 @@ def _prop(dev: Device, key: str) -> str:
 
 
 def _exists(dev: Device, path: str) -> bool:
-    return bool(_sh(dev, f"ls -d {path} 2>/dev/null").strip()
-                or _sh(dev, f"su 0 ls -d {path} 2>/dev/null").strip())
+    return trust._exists(dev, path)
 
 
 def signals(dev: Device) -> Dict[str, object]:

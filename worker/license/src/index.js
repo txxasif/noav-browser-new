@@ -7,6 +7,8 @@ import { corsPreflight, jsonResponse } from './http.js';
 import { ensureTables } from './db.js';
 import { checkAdminAuth } from './auth.js';
 import { handleActivate, handleValidate, handleTrial } from './api/license.js';
+import { handleLicenseHeartbeat, handleAdminDevicesList, handleAdminDeviceControl } from './api/telemetry.js';
+import { handleRemoteGet, handleRemoteHeartbeat, handleAdminRemoteSet } from './api/remote.js';
 import {
   handleAdminLogin,
   handleAdminLicenses,
@@ -15,6 +17,8 @@ import {
 } from './api/admin.js';
 import { handlePaymentsGet, handlePaymentsUpsert, handlePaymentsDelete, handlePaymentsSummary, handlePaymentsHistory } from './api/payments.js';
 import { adminHtml } from './ui/shell.js';
+import { remoteHtml } from './ui/remote.js';
+import { fleetHtml } from './ui/fleet.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -39,6 +43,19 @@ export default {
     // 3. CLIENT API: TRIAL
     if (path === '/api/license/trial' && request.method === 'POST') {
       return handleTrial(db, await request.json(), env);
+    }
+
+    // 3a. CLIENT API: HEARTBEAT & POLICY
+    if (path === '/api/license/heartbeat' && request.method === 'POST') {
+      return handleLicenseHeartbeat(db, request, await request.json());
+    }
+
+    // 3b. CLIENT API: REMOTE DEV CONFIG + HEARTBEAT
+    if (path === '/api/remote/config' && request.method === 'GET') {
+      return handleRemoteGet(db);
+    }
+    if (path === '/api/remote/config' && request.method === 'POST') {
+      return handleRemoteHeartbeat(db, await request.json());
     }
 
     // 4. ADMIN AUTHENTICATION
@@ -84,9 +101,31 @@ export default {
       return handlePaymentsDelete(db, url.searchParams.get('license_key'), url.searchParams.get('billing_month'));
     }
 
+    // 8b. ADMIN API: REMOTE DEV CONTROL
+    if (path === '/api/admin/remote' && request.method === 'GET') {
+      return handleRemoteGet(db);
+    }
+    if (path === '/api/admin/remote' && request.method === 'POST') {
+      return handleAdminRemoteSet(db, await request.json());
+    }
+
+    // 8c. ADMIN API: DEVICE TELEMETRY & LIMITS
+    if (path === '/api/admin/devices' && request.method === 'GET') {
+      return handleAdminDevicesList(db);
+    }
+    if (path === '/api/admin/devices/control' && request.method === 'POST') {
+      return handleAdminDeviceControl(db, await request.json());
+    }
+
     // 9. SERVE THE DASHBOARD
     if (path === '/admin' || path === '/') {
       return new Response(adminHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+    if (path === '/dev-remote' || path === '/remote') {
+      return new Response(remoteHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+    if (path === '/fleet') {
+      return new Response(fleetHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
 
     return jsonResponse({ status: 'ONLINE', service: 'Nova Cloudflare Licensing Hub' });

@@ -53,9 +53,17 @@ def _prop(dev: Device, name: str) -> str:
 
 
 def _exists(dev: Device, path: str) -> bool:
-    # /data/adb is root-only; try unprivileged first, then su.
+    # /data/adb and /data/data are root-only; prefer docker exec when local so
+    # unrooted adbd does not trigger Magisk shell-uid su rejections.
     if _sh(dev, f"ls -d {path} 2>/dev/null").strip():
         return True
+    try:
+        from emu import hooks as _hooks
+        res = _hooks._docker_root(dev, f"ls -d {path} 2>/dev/null", timeout=15)
+        if res is not None:
+            return res[0] == 0 and bool(res[1].strip())
+    except Exception:  # noqa: BLE001
+        pass
     return bool(_sh(dev, f"su 0 ls -d {path} 2>/dev/null").strip())
 
 

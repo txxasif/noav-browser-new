@@ -524,72 +524,71 @@ async function detectMockApps(serial) {
     /fakegps|fake[-_]?gps|mock.*(gps|location)|(gps|location).*(fake|mock|spoof)/i.test(p));
 }
 
+let _statsCache = { ts: 0, byName: {}, inflight: null };
+function refreshStatsBg(runningNames) {
+  if (!runningNames.length || _statsCache.inflight) return _statsCache.inflight;
+  _statsCache.inflight = run('docker', ['stats', '--no-stream', '--format', '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}', ...runningNames], { timeout: 20000 })
+    .then(s => {
+      const next = {};
+      String(s || '').split('\n').filter(Boolean).forEach(l => { const [n, cpu, mem] = l.split('|'); if (n) next[n] = { cpu, mem }; });
+      _statsCache.byName = next;
+      _statsCache.ts = Date.now();
+    })
+    .catch(() => {})
+    .finally(() => { _statsCache.inflight = null; });
+  return _statsCache.inflight;
+}
+
 // ---------- docker helpers ----------
-async function listInstances() {
-  const out = await run('docker', ['ps', '-a', '--format', '{{.Names}}|{{.Image}}']);
-  // accept derived identity images (redroid-id:<model>-<hash>) as instances too
-  // instances come from stock redroid, dashboard-baked (redroid-id:) and
-  // pipeline-baked (meta-ig-android:) images alike
-  const candidates = out.split('\n').filter(l => /\|(?:redroid\/|redroid-id:|meta-ig-android:)/.test(l)).map(l => l.split('|')[0]);
+async function listInstances({ withStats = true } = {}) {
+  const rawIds = String(await run('docker', ['ps', '-aq'])).split(/\s+/).filter(Boolean);
+  if (!rawIds.length) return [];
+  const [insOut, devOut] = await Promise.all([
+    run('docker', ['inspect', ...rawIds], { timeout: 30000 }),
+    run('adb', ['devices']).catch(() => ''),
+  ]);
+  const allInsp = JSON.parse(insOut || '[]');
+  const candidates = allInsp.filter(c => /(?:^|\/)(?:redroid\/|redroid-id:|meta-ig-android:)/.test(String((c.Config && c.Config.Image) || '')));
   if (!candidates.length) return [];
   // Coin Miner containers (emu/miner.js) are a SEPARATE fleet: they must never
   // appear here, or the dashboard offers to sign accounts up on a mining phone.
-  // Filter by `cm-` name AND by the redroid.miner=1 label — a container
-  // recreated by the IG bake paths keeps its name but can lose the label, and a
-  // hand-renamed miner keeps neither. See server/emu/fleet.js.
-  const insp = fleet.igOnly(JSON.parse(await run('docker', ['inspect', ...candidates])));
-  const names = insp.map(c => c.Name.replace(/^\//, ''));
-  if (!names.length) return [];
-  // Host-port ownership for the WHOLE docker host, miners included: a serial
-  // ("localhost:5555") is a port, and `adb -s localhost:5555` reaches whatever
-  // container actually publishes it. When a coin miner holds the port an IG
-  // instance claims, that "IG instance" *is* the mining phone — every screenshot
-  // / install / identity apply landed on the miner (that is how miners ended up
-  // with baked IG fingerprints). Such a row keeps its card but loses its serial,
-  // so no panel and no pipeline can hand it out.
+  // Filter by `cm-` name AND by the redroid.miner=1 label. See server/emu/fleet.js.
+  const insp = fleet.igOnly(candidates);
+  if (!insp.length) return [];
+
   const portOwner = new Map();
-  try {
-    const ids = String(await run('docker', ['ps', '-aq'], { timeout: 20000 })).split(/\s+/).filter(Boolean);
-    if (ids.length) {
-      const out = String(await run('docker', ['inspect', '--format',
-        '{{.Name}}\t{{json .HostConfig.PortBindings}}', ...ids], { timeout: 30000 }));
-      for (const line of out.split('\n')) {
-        const [rawName, json] = line.split('\t');
-        if (!rawName || !json) continue;
-        const owner = rawName.trim().replace(/^\//, '');
-        let bind = {};
-        try { bind = JSON.parse(json) || {}; } catch { continue; }
-        for (const b of (bind['5555/tcp'] || [])) {
-          const p = +(b && b.HostPort);
-          if (!p) continue;
-          if (!portOwner.has(p)) portOwner.set(p, []);
-          portOwner.get(p).push(owner);
-        }
-      }
+  for (const c of allInsp) {
+    const owner = String(c.Name || '').replace(/^\//, '');
+    const bind = (c.HostConfig && c.HostConfig.PortBindings) || {};
+    for (const b of (bind['5555/tcp'] || [])) {
+      const p = +(b && b.HostPort);
+      if (!p) continue;
+      if (!portOwner.has(p)) portOwner.set(p, []);
+      portOwner.get(p).push(owner);
     }
-  } catch {}
-  const devOut = await run('adb', ['devices']).catch(() => '');
-  // adb may list a container as emulator-<port> (auto-discovered) instead of localhost:<port>
-  const online = new Set(devOut.split('\n').slice(1).filter(l => /\tdevice$/.test(l)).map(l => l.split('\t')[0].replace(/^emulator-(\d+)$/, 'localhost:$1')));
+  }
+  const online = new Set(String(devOut || '').split('\n').slice(1).filter(l => /\tdevice$/.test(l)).map(l => l.split('\t')[0].replace(/^emulator-(\d+)$/, 'localhost:$1')));
+  const runningNames = insp.filter(c => c.State && c.State.Running).map(c => c.Name.replace(/^\//, ''));
   let stats = {};
-  try {
-    const s = await run('docker', ['stats', '--no-stream', '--format', '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}', ...names], { timeout: 20000 });
-    s.split('\n').filter(Boolean).forEach(l => { const [n, cpu, mem] = l.split('|'); stats[n] = { cpu, mem }; });
-  } catch {}
+  if (withStats && runningNames.length) {
+    const age = Date.now() - _statsCache.ts;
+    if (!_statsCache.ts) await refreshStatsBg(runningNames);
+    else if (age > 8000) refreshStatsBg(runningNames);
+    stats = _statsCache.byName;
+  }
   return insp.map(c => {
     const name = c.Name.replace(/^\//, '');
-    const binding = (c.HostConfig.PortBindings['5555/tcp'] || [])[0];
+    const binding = ((c.HostConfig && c.HostConfig.PortBindings && c.HostConfig.PortBindings['5555/tcp']) || [])[0];
     let port = binding ? +binding.HostPort : null;
-    // Collision guard: the port is published by a container that is not this
-    // IG instance (a coin miner on 5555 is the usual case) -> this instance has
-    // no usable serial. `conflict` names the squatter so the card can say why.
     let conflict = null;
     const owners = port ? (portOwner.get(port) || []).filter(o => o !== name) : [];
     if (owners.length) { conflict = owners[0]; port = null; }
     const serial = port ? `localhost:${port}` : null;
+    const network = String((c.HostConfig && c.HostConfig.NetworkMode) || 'bridge');
+    const gpu = /\/dev\/dri/.test(JSON.stringify((c.HostConfig && c.HostConfig.Devices) || []));
     return {
       name, port, serial, image: c.Config.Image, status: c.State.Status, running: c.State.Running,
-      adb: serial ? online.has(serial) : false, created: c.Created, conflict,
+      adb: serial ? online.has(serial) : false, created: c.Created, conflict, network, gpu,
       args: c.Config.Cmd || [], data: (c.Mounts.find(m => m.Destination === '/data') || {}).Source || '',
       stats: stats[name] || null, task: tasks.get(name) || null,
     };
@@ -597,7 +596,7 @@ async function listInstances() {
 }
 async function getInstance(name) {
   if (!NAME_RE.test(name)) throw new Error('bad name');
-  const inst = (await listInstances()).find(i => i.name === name);
+  const inst = (await listInstances({ withStats: false })).find(i => i.name === name);
   if (!inst) throw new Error('instance not found');
   return inst;
 }
@@ -645,6 +644,20 @@ async function requireBinder() {
   if (!ok) throw new Error('binder_linux not loaded — run: sudo modprobe binder_linux devices=binder,hwbinder,vndbinder');
 }
 
+async function ensureRedroidLan() {
+  try {
+    await run('docker', ['network', 'inspect', 'redroid-lan'], { timeout: 15000 });
+    return 'redroid-lan';
+  } catch {}
+  try {
+    await run('docker', ['network', 'create', '--driver', 'bridge',
+      '--subnet', '192.168.60.0/24', '--gateway', '192.168.60.1', 'redroid-lan'], { timeout: 20000 });
+    return 'redroid-lan';
+  } catch {
+    return null;
+  }
+}
+
 async function createInstance(b) {
   await requireBinder();
   const name = String(b.name || '');
@@ -653,7 +666,7 @@ async function createInstance(b) {
   // there produced a container that every miner query picked up as a miner and
   // every IG query refused — refuse at the door instead.
   if (fleet.isMinerName(name)) throw fleet.minerError(name);
-  if ((await listInstances()).some(i => i.name === name)) throw new Error('name already used');
+  if ((await listInstances({ withStats: false })).some(i => i.name === name)) throw new Error('name already used');
   let image = String(b.image || 'redroid/redroid:13.0.0-latest');
   if (!/^[a-zA-Z0-9._\/:-]+$/.test(image)) throw new Error('bad image');
   const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(v, 10) || d));
@@ -678,8 +691,10 @@ async function createInstance(b) {
   const port = b.port ? num(b.port, 0, 1024, 65535) : await freePort();
   const dataDir = path.join(DATA_ROOT, name);
   fs.mkdirSync(dataDir, { recursive: true });
-  const args = ['run', '-itd', '--privileged', '--restart', 'unless-stopped', '--name', name, '--label', LABEL,
-    '--network', 'redroid-lan', '-v', `${dataDir}:/data`, '-p', `${port}:5555`, '__MAC__'];
+  const lanNet = await ensureRedroidLan();
+  const args = ['run', '-itd', '--privileged', '--restart', 'unless-stopped', '--name', name, '--label', LABEL];
+  if (lanNet) args.push('--network', lanNet);
+  args.push('-v', `${dataDir}:/data`, '-p', `${port}:5555`, '__MAC__');
   // Real GPU when the host exposes one: without it browsers report
   // llvmpipe/SwiftShader, one of the loudest emulator tells.
   if (hasDri()) args.push('--device', '/dev/dri');
@@ -742,6 +757,27 @@ async function createInstance(b) {
 // display args derived from the NEW preset (keeping the old cmdline is how a
 // Pixel 6 once ended up on a 720x1280@280 panel), fresh boot props. /data, port
 // and memory/cpu caps are preserved — this is not a data wipe.
+// Re-attach the container's saved proxy after start/restart/recreate, or clear
+// any stale global proxy left by a prior relay when no proxy is configured.
+function reconcileProxyOnBoot(ctx, serial, prof) {
+  if (!serial) return Promise.resolve();
+  const pyBin = (ctx && ctx.PYTHON_BIN) || process.env.PYTHON || 'python3';
+  const cwd = (ctx && ctx.ROOT_DIR) || ROOT_MC;
+  const env = Object.assign({}, process.env, { PYTHONPATH: cwd });
+  const px = prof && prof.proxy && typeof prof.proxy === 'object' ? prof.proxy : null;
+  let pyArgs;
+  if (px && px.host && px.port) {
+    pyArgs = ['-m', 'emu.proxy_hold', 'connect', serial, '--b64', b64(px), ...(px.country ? ['--country', px.country] : [])];
+  } else if (px && px.poolId) {
+    pyArgs = ['-m', 'emu.proxy_hold', 'connect', serial, String(px.poolId), ...(px.country ? ['--country', px.country] : [])];
+  } else {
+    pyArgs = ['-c', 'import sys; from emu.proxy_hold import ensure_clean_unless_held; ensure_clean_unless_held(sys.argv[1])', serial];
+  }
+  return new Promise((resolve) => {
+    execFile(pyBin, pyArgs, { cwd, timeout: 30000, env }, () => resolve());
+  });
+}
+
 async function recreateContainer(name, inst, profile, opts = {}) {
   const insp = JSON.parse(await run('docker', ['inspect', name]))[0];
   // A recreate rebuilds argv from scratch: running it on a coin-miner container
@@ -787,6 +823,10 @@ async function recreateContainer(name, inst, profile, opts = {}) {
   // back into llvmpipe — both are visible to the page as a new fingerprint.
   const netMode = String((insp.HostConfig && insp.HostConfig.NetworkMode) || '').trim();
   if (netMode && !/^(default|bridge)$/.test(netMode)) args.push('--network', netMode);
+  else {
+    const lanNet = await ensureRedroidLan();
+    if (lanNet) args.push('--network', lanNet);
+  }
   for (const d of ((insp.HostConfig && insp.HostConfig.Devices) || [])) {
     const hp = d && d.PathOnHost;
     if (!hp || !/^\/[A-Za-z0-9_.\/-]+$/.test(hp)) continue;
@@ -833,6 +873,7 @@ async function recreateContainer(name, inst, profile, opts = {}) {
       // part of the fingerprint (a reset that leaves the old hostname is stale).
       await realism.apply({ serial, container: name, profile }).catch(() => {});
       await tuneLive(serial).catch(() => {});
+      await reconcileProxyOnBoot(opts.ctx, serial, profile).catch(() => {});
     }
   }, 8000);
   return { image: img, started: true, port, serial };
@@ -859,16 +900,66 @@ async function resetDevice(name, inst, opts = {}) {
 }
 
 // ---------- apps ----------
+async function hasPlayStore(serial) {
+  try {
+    const out = await adbShell(serial, 'pm path com.android.vending', { timeout: 10000 });
+    return /package:/.test(out);
+  } catch { return false; }
+}
+
+async function installAsPlayStore(serial, apks) {
+  const stage = `/data/local/tmp/_inst_${Date.now()}`;
+  const totalBytes = apks.reduce((s, f) => s + fs.statSync(f).size, 0);
+  try {
+    await adbShell(serial, `mkdir -p ${stage} && chmod 777 ${stage}`, { timeout: 15000 });
+    const staged = [];
+    for (let i = 0; i < apks.length; i++) {
+      const remote = `${stage}/p${i}.apk`;
+      await adb(serial, ['push', apks[i], remote], { timeout: 300000 });
+      staged.push({ remote, size: fs.statSync(apks[i]).size, name: `p${i}.apk` });
+    }
+    await adbShell(serial, `chmod 644 ${stage}/*.apk`, { timeout: 15000 });
+    if (staged.length === 1) {
+      return await adbShell(serial,
+        `su 2000 -c "pm install -r -g -i com.android.vending ${staged[0].remote}"`,
+        { timeout: 300000 });
+    }
+    const created = await adbShell(serial,
+      `su 2000 -c "pm install-create -r -g -i com.android.vending -S ${totalBytes}"`,
+      { timeout: 30000 });
+    const m = String(created).match(/\[(\d+)\]/);
+    if (!m) throw new Error('install-create failed: ' + created);
+    const sid = m[1];
+    for (const f of staged) {
+      await adbShell(serial,
+        `su 2000 -c "pm install-write -S ${f.size} ${sid} ${f.name} ${f.remote}"`,
+        { timeout: 300000 });
+    }
+    return await adbShell(serial, `su 2000 -c "pm install-commit ${sid}"`, { timeout: 300000 });
+  } finally {
+    await adbShell(serial, `rm -rf ${stage}`, { timeout: 15000 }).catch(() => {});
+  }
+}
+
 async function installFile(inst, file) {
   const ext = path.extname(file).toLowerCase();
-  if (ext === '.apk') return adb(inst.serial, ['install', '-r', '-g', file], { timeout: 300000 });
+  const hasPlay = await hasPlayStore(inst.serial);
+  const runApks = async (apks, baseCmd) => {
+    if (hasPlay) {
+      try {
+        return await installAsPlayStore(inst.serial, apks);
+      } catch (e) { /* fall back to standard adb install if su 2000 session fails */ }
+    }
+    return await adb(inst.serial, baseCmd, { timeout: 300000 });
+  };
+  if (ext === '.apk') return runApks([file], ['install', '-r', '-g', file]);
   if (['.apkm', '.xapk', '.apks', '.zip'].includes(ext)) {
     const tmp = fs.mkdtempSync(path.join(UPLOADS, 'x-'));
     try {
       await run('unzip', ['-oq', file, '-d', tmp]);
       const apks = fs.readdirSync(tmp).filter(f => f.endsWith('.apk')).map(f => path.join(tmp, f));
       if (!apks.length) throw new Error('no .apk inside bundle');
-      return await adb(inst.serial, ['install-multiple', '-r', '-g', ...apks], { timeout: 300000 });
+      return await runApks(apks, ['install-multiple', '-r', '-g', ...apks]);
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
   throw new Error('unsupported file type: ' + ext);
@@ -1032,51 +1123,77 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
             if (!f.endsWith('.json')) continue;
             const name = f.slice(0, -5);
             const prof = loadProfile(name);
-            if (prof && prof.proxy && prof.proxy.host) saved[name] = prof.proxy;
+            if (prof && prof.proxy && (prof.proxy.host || prof.proxy.poolId)) saved[name] = prof.proxy;
           }
         } catch (e) { /* profiles dir may not exist yet */ }
         return json(res, 200, { holds: st.holds || [], pool: pool.proxies || [], saved });
       }
       const body = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
+      const rawCc = String(body.country || (body.proxy && body.proxy.country) || '').replace(/[^a-zA-Z]/g, '').toUpperCase();
+      const country = rawCc.length >= 2 ? rawCc.slice(0, 2) : '';
       // `proxy` = manual spec typed in the instance card; `proxyId` = pool row.
-      const spec = body.proxy && typeof body.proxy === 'object' ? spoof.normalizeProxy(body.proxy) : null;
+      const spec = body.proxy && typeof body.proxy === 'object' ? spoof.normalizeProxy(Object.assign({}, body.proxy, country ? { country } : {})) : null;
       if (spec && spec.errors && spec.errors.length) return json(res, 400, { error: spec.errors[0] });
-      // `test` needs no device: it proves the credential upstream and shows the
-      // exit IP before anything is attached.
+      // `test` needs no device: it proves the credential upstream (with any exit country override)
+      // and shows the exit IP before anything is attached.
       if (seg[1] === 'test' && m === 'POST') {
-        if (!spec) return json(res, 400, { error: 'proxy spec required' });
-        return json(res, 200, await py(['emu.proxy_relay', 'test', '--b64', b64(spec)]));
+        if (spec) return json(res, 200, await py(['emu.proxy_relay', 'test', '--b64', b64(spec), ...(country ? ['--country', country] : [])]));
+        if (body.proxyId) {
+          const pid = String(body.proxyId || 'auto').replace(/[^\w-]/g, '');
+          return json(res, 200, await py(['emu.proxy_relay', 'test', '--id', pid, ...(country ? ['--country', country] : [])]));
+        }
+        return json(res, 400, { error: 'proxy spec or pool id required' });
       }
       const serial = String(body.serial || '').replace(/[^\w.:-]/g, '');
-      if (!serial) return json(res, 400, { error: 'serial required' });
+      const pname = String(body.name || '').replace(/[^\w.-]/g, '');
+      const pid = String(body.proxyId || 'auto').replace(/[^\w-]/g, '');
       if (seg[1] === 'connect' && m === 'POST') {
+        const cleanSpec = spec ? { kind: spec.kind, host: spec.host, port: spec.port,
+          user: spec.user, pass: spec.pass, ...(country ? { country } : {}) } : null;
+        if (!serial) {
+          if (!pname) return json(res, 400, { error: 'serial or instance name required' });
+          let prof = loadProfile(pname);
+          if (!prof) prof = spoof.normalizeProfile(spoof.profileFor(pname));
+          prof.proxy = cleanSpec || Object.assign({ poolId: pid }, country ? { country } : {});
+          if (body.syncCountry && country && spoof.countryInfo(country)) {
+            prof = spoof.alignProfileCountry(prof, country);
+          }
+          saveProfile(pname, prof);
+          return json(res, 200, { ok: true, connected: false, saved: true, host: cleanSpec ? cleanSpec.host : '',
+            proxy_id: cleanSpec ? 'manual' : pid, country, note: 'Proxy saved; will auto-attach on start.' });
+        }
         const args = spec
-          ? ['emu.proxy_hold', 'connect', serial, '--b64', b64(spec)]
-          : ['emu.proxy_hold', 'connect', serial, String(body.proxyId || 'auto').replace(/[^\w-]/g, '')];
+          ? ['emu.proxy_hold', 'connect', serial, '--b64', b64(spec), ...(country ? ['--country', country] : [])]
+          : ['emu.proxy_hold', 'connect', serial, pid, ...(country ? ['--country', country] : [])];
         const out = await py(args);
         // Persist on the container's profile so a restart re-attaches the SAME
         // egress (a silent direct connection is an account-linking risk).
-        const pname = String(body.name || '').replace(/[^\w.-]/g, '');
         if (out && out.connected && pname) {
-          const prof = loadProfile(pname);
+          let prof = loadProfile(pname);
           if (prof) {
-            const clean = spec ? { kind: spec.kind, host: spec.host, port: spec.port,
-              user: spec.user, pass: spec.pass } : null;
-            prof.proxy = clean || { poolId: String(body.proxyId || 'auto') };
+            const effCc = country || String(out.country || '').toLowerCase();
+            const clean = cleanSpec ? Object.assign({}, cleanSpec, effCc ? { country: effCc } : {}) : null;
+            prof.proxy = clean || Object.assign({ poolId: pid }, effCc ? { country: effCc } : {});
+            if (body.syncCountry && effCc && spoof.countryInfo(effCc)) {
+              prof = spoof.alignProfileCountry(prof, effCc);
+              await applySpoofLive(serial, prof).catch(() => {});
+              await realism.apply({ serial, container: pname, profile: prof }).catch(() => {});
+              out.countrySynced = effCc;
+            }
             saveProfile(pname, prof);
           }
         }
         return json(res, 200, out);
       }
       if (seg[1] === 'disconnect' && m === 'POST') {
-        const out = await py(['emu.proxy_hold', 'disconnect', serial]);
-        const pname = String(body.name || '').replace(/[^\w.-]/g, '');
+        const out = serial ? await py(['emu.proxy_hold', 'disconnect', serial]) : { connected: false };
         if (pname) {
           const prof = loadProfile(pname);
           if (prof) { delete prof.proxy; saveProfile(pname, prof); }
         }
         return json(res, 200, out);
       }
+      if (!serial) return json(res, 400, { error: 'serial required' });
     }
     // ---------- fleet-wide RAM / CPU ("assign resources to everything") ----------
     // `docker update` also works on stopped containers, so this is the single
@@ -1123,9 +1240,13 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
     if (seg[0] === 'library' && m === 'GET') return json(res, 200, await scanLibrary());
     if (seg[0] === 'images' && m === 'GET') return json(res, 200, await listImages());
     if (seg[0] === 'system' && m === 'GET') {
-      const binder = await run('lsmod').then(o => /binder_linux/.test(o)).catch(() => false);
+      const toolList = ['docker', 'adb', 'scrcpy', 'unzip', 'lzip', 'git'];
+      const [binder, ...toolBools] = await Promise.all([
+        run('lsmod').then(o => /binder_linux/.test(o)).catch(() => false),
+        ...toolList.map(t => run('which', [t]).then(() => true).catch(() => false)),
+      ]);
       const tools = {};
-      for (const t of ['docker', 'adb', 'scrcpy', 'unzip', 'lzip', 'git']) tools[t] = await run('which', [t]).then(() => true).catch(() => false);
+      toolList.forEach((t, idx) => { tools[t] = toolBools[idx]; });
       return json(res, 200, { binder, tools, dataRoot: DATA_ROOT, mem: [os.totalmem(), os.freemem()], cpus: os.cpus().length,
         dri: hasDri(), defaults: perfDefaults(), gapps: Object.keys(GAPPS), android: ANDROID_VERSIONS });
     }
@@ -1134,7 +1255,7 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
       if (m === 'GET') return json(res, 200, [...jobs.values()].reverse());
     }
     if (seg[0] === 'spoof' && seg[1] === 'presets' && m === 'GET') {
-      return json(res, 200, { presets: spoof.PRESETS, devices: spoof.DEVICES, defaults: spoof.defaultProfile() });
+      return json(res, 200, { countries: spoof.COUNTRIES, presets: spoof.PRESETS, devices: spoof.DEVICES, defaults: spoof.defaultProfile() });
     }
     if (seg[0] === 'bake-all' && m === 'POST') {
       // Migrate the whole stopped fleet to baked identity images without
@@ -1193,6 +1314,12 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
             '--label', LABEL, '--label', `ig.fp.seed=${i.name}`, '--label',
             `ig.fp.model=${String(profile.build.model || '').replace(/\s+/g, '_')}`,
             '-v', `${dataSrc}:/data`, '-p', `${port}:5555`, '--mac-address', mac];
+          const lanNet = await ensureRedroidLan();
+          if (lanNet) args.push('--network', lanNet);
+          if (hasDri()) {
+            args.push('--device', '/dev/dri');
+            if (!keep.some(a => /redroid_gpu_mode=/.test(a))) keep.push('androidboot.redroid_gpu_mode=host');
+          }
           if (mem > 0) args.push('--memory', `${Math.round(mem / 1048576)}m`);
           if (cpus > 0) args.push('--cpus', String(Math.round(cpus / 1e9)));
           args.push(baked.image, ...keep);
@@ -1242,8 +1369,8 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
           setTimeout(() => armTun(name), 3000);
           setTimeout(() => armTun(name), 15000);
           setTimeout(() => run('adb', ['connect', inst.serial]).catch(() => {}), 6000);
-          // Re-apply LIVE spoof props after every (re)start — boot wipes setprops.
-          // Never auto-attach a proxy here; clear any stale proxy unless connected from the UI.
+          // Re-apply LIVE spoof props after every (re)start — boot wipes setprops —
+          // then re-attach any saved proxy (or clear stale proxy settings).
           const prof = loadProfile(name);
           setTimeout(async () => {
             if (await waitBoot(inst.serial, 40)) {
@@ -1252,6 +1379,7 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
                 await realism.apply({ serial: inst.serial, container: name, profile: prof }).catch(() => {});
               }
               await tuneLive(inst.serial).catch(() => {});
+              await reconcileProxyOnBoot(ctx, inst.serial, prof).catch(() => {});
             }
           }, 12000);
         }
@@ -1324,11 +1452,37 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
       }
       if (m === 'POST' && act === 'realism') {
         // Re-apply the surfaces props cannot reach (/proc, wlan0, display,
-        // hostname). Idempotent: safe to call after every boot.
-        const prof = loadProfile(name);
-        if (!prof) return json(res, 400, { error: 'no stored profile for ' + name });
+        // hostname, battery, resetprop, boot-persist). Idempotent: safe to call after every boot.
+        if (!(inst.running && inst.adb)) return json(res, 400, { error: 'instance not running/connected' });
+        let prof = loadProfile(name);
+        if (!prof) {
+          prof = spoof.normalizeProfile(spoof.profileFor(name));
+          saveProfile(name, prof);
+        }
         const applied = await realism.apply({ serial: inst.serial, container: name, profile: prof });
         return json(res, 200, { ok: true, applied });
+      }
+      if (m === 'GET' && act === 'trust') {
+        if (!(inst.running && inst.adb)) return json(res, 400, { error: 'instance not running/connected' });
+        const rep = await new Promise((resolve) => {
+          execFile(ctx.PYTHON_BIN, ['-m', 'emu.trust', inst.serial, '--json'],
+            { cwd: ctx.ROOT_DIR, timeout: 35000, env: Object.assign({}, process.env, { PYTHONPATH: ctx.ROOT_DIR }) },
+            (err, out) => {
+              try { resolve(JSON.parse(String(out || '').trim())); }
+              catch { resolve({ error: (err && err.message) || 'trust check failed' }); }
+            });
+        });
+        return json(res, 200, rep);
+      }
+      if (m === 'POST' && act === 'recreate') {
+        const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
+        let prof = loadProfile(name);
+        if (!prof) {
+          prof = spoof.normalizeProfile(spoof.profileFor(name));
+          saveProfile(name, prof);
+        }
+        const r = await recreateContainer(name, inst, prof, { bake: b.bake !== false, start: b.start !== false, ctx });
+        return json(res, 200, { ok: true, ...r, note: 'Container recreated on redroid-lan + /dev/dri (/data preserved).' });
       }
       if (m === 'GET' && act === 'identity') {
         // Live truth, not the stored profile: this is what an SDK would read.
@@ -1338,9 +1492,35 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
         report.container = { name, image: inst.image, bootArgs: (inst.args || []).length };
         return json(res, 200, report);
       }
+      if (m === 'POST' && act === 'country') {
+        const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
+        const target = b.country || b.target || b.presetId || b.iso;
+        if (!target) return json(res, 400, { error: 'country or presetId required' });
+        const existing = loadProfile(name) || spoof.profileFor(name);
+        const profile = spoof.alignProfileCountry(existing, target, {
+          carrierId: b.carrierId,
+          deviceId: b.deviceId,
+          rerollSim: b.rerollSim !== false,
+          rerollIds: Boolean(b.rerollIds),
+        });
+        saveProfile(name, profile);
+        let log = [], applied = null;
+        if (inst.running && inst.adb && b.applyLive !== false) {
+          await run('adb', ['connect', inst.serial]).catch(() => {});
+          log = await applySpoofLive(inst.serial, profile);
+          applied = await realism.apply({ serial: inst.serial, container: name, profile }).catch(() => null);
+        }
+        const bootWant = spoof.bootArgs(profile);
+        const cmd = (inst.args || []).join(' ');
+        const bootPending = bootWant.filter(a => !cmd.includes(a));
+        return json(res, 200, { ok: true, profile, log, realism: applied, bootPending });
+      }
       if (m === 'POST' && act === 'spoof') {
         const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
-        const profile = spoof.normalizeProfile(b.profile || b);
+        const existing = loadProfile(name);
+        const raw = Object.assign({}, b.profile || b);
+        if (existing && existing.proxy && !raw.proxy) raw.proxy = existing.proxy;
+        const profile = spoof.normalizeProfile(raw);
         const errs = spoof.validateProfile(profile);
         if (errs.length) throw new Error(errs[0]);
         saveProfile(name, profile);
@@ -1348,11 +1528,12 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
         if (inst.running && inst.adb && b.applyLive !== false) {
           await run('adb', ['connect', inst.serial]).catch(() => {});
           log = await applySpoofLive(inst.serial, profile);
+          await realism.apply({ serial: inst.serial, container: name, profile }).catch(() => {});
         }
         const bootWant = spoof.bootArgs(profile);
         const cmd = (inst.args || []).join(' ');
         const bootPending = bootWant.filter(a => !cmd.includes(a));
-        return json(res, 200, { ok: true, log, bootPending, note: bootPending.length ? 'IMEI/build/serial need Recreate to take effect (LIVE props already applied).' : 'All LIVE props applied.' });
+        return json(res, 200, { ok: true, profile, log, bootPending, note: bootPending.length ? 'IMEI/build/serial need Recreate to take effect (LIVE props already applied).' : 'All LIVE props applied.' });
       }
       // "Wipe data": every user app's data (+ browsers / WebView / sdcard app data) cleared, device identity KEPT.
       if (m === 'POST' && act === 'wipe') {
@@ -1369,20 +1550,23 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
         const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
         const cur = loadProfile(name) || spoof.defaultProfile();
         if (b.sim !== false) {
-          cur.sim.msin = spoof.randomMsin(cur.sim.mnc);
+          cur.sim.msin = spoof.randomMsin(cur.sim.mnc, cur.sim.mcc);
           cur.sim.imsi = cur.sim.mcc + cur.sim.mnc + cur.sim.msin;
-          cur.sim.iccid = spoof.randomIccid();
+          cur.sim.iccid = spoof.randomIccid(cur.sim.iso, cur.sim.mnc);
           cur.sim.phone = spoof.randomPhone(cur.sim.iso);
         }
         if (b.ids !== false) {
           cur.ids.imei = spoof.randomImei();
           cur.ids.imei2 = spoof.randomImei();
           cur.ids.androidId = spoof.randHex(16);
-          cur.ids.serialno = 'R5C' + spoof.randDigits(7);
+          cur.ids.serialno = spoof.serialFor((cur.build || {}).brand, Math.floor(Math.random() * 1e9));
         }
         saveProfile(name, cur);
         let log = [];
-        if (inst.running && inst.adb) log = await applySpoofLive(inst.serial, cur).catch(e => ['! ' + e.message]);
+        if (inst.running && inst.adb) {
+          log = await applySpoofLive(inst.serial, cur).catch(e => ['! ' + e.message]);
+          await realism.apply({ serial: inst.serial, container: name, profile: cur }).catch(() => {});
+        }
         const bootWant = spoof.bootArgs(cur);
         const cmd = (inst.args || []).join(' ');
         return json(res, 200, { ok: true, profile: cur, log, bootPending: bootWant.filter(a => !cmd.includes(a)) });
@@ -1390,14 +1574,17 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
       if (m === 'POST' && act === 'spoof-recreate') {
         // Rebuild the container with new BOOT props, keeping /data + port + image.
         const b = JSON.parse((await readBody(req, 1e6)).toString() || '{}');
-        const profile = spoof.normalizeProfile(b.profile || loadProfile(name) || spoof.defaultProfile());
+        const existing = loadProfile(name);
+        const raw = b.profile ? Object.assign({}, b.profile) : (existing || spoof.defaultProfile());
+        if (existing && existing.proxy && !raw.proxy) raw.proxy = existing.proxy;
+        const profile = spoof.normalizeProfile(raw);
         const errs = spoof.validateProfile(profile);
         if (errs.length) throw new Error(errs[0]);
         saveProfile(name, profile);
         // Default ON: the cmdline cannot carry build.description/build.date,
         // so an un-baked recreate leaves the stock redroid description.
         const wantBake = (b.bake === undefined ? true : (b.bake === true || b.bake === '1'));
-        const r = await recreateContainer(name, inst, profile, { bake: wantBake, start: b.start !== false });
+        const r = await recreateContainer(name, inst, profile, { bake: wantBake, start: b.start !== false, ctx });
         if (!r.started) {
           return json(res, 200, { ok: true, started: false, image: r.image,
             note: 'Container redefined with the baked identity image (not started). Identity applies on next start.' });
@@ -1717,3 +1904,5 @@ module.exports = function handleEmu(req, res, urlObj, pathname, ctx) {
   })();
   return true;
 };
+module.exports.resetDevice = resetDevice;
+module.exports.listInstances = listInstances;

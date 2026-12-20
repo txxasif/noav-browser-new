@@ -71,15 +71,17 @@ class IgNativeMixin:
         tried_codes = set()
         email_sent = False
         email_taps = 0
+        terms_since = 0.0
+        terms_last_click = 0.0
+        terms_clicks = 0
+        failed_load_since = 0.0
+        failed_load_reloaded = False
         deadline = time.time() + 300  # hard bound: one signup attempt, 5 min
         _last_key = ""
         _beat = time.time()
 
         while time.time() < deadline and self._native_running():
-            try:
-                low = (p.inner_text("body") or "").lower()
-            except Exception:
-                low = ""
+            low = self._native_page_text(p)
             url = p.url or ""
             # Heartbeat: the waits below are silent by design (bot delivery,
             # React hydration) — narrate the current screen so a healthy run
@@ -89,15 +91,40 @@ class IgNativeMixin:
                 _last_key = _key
                 _beat = time.time()
                 self.log(f'[🌐] native signup @ {_key[:100]}')
+                if "use_instrumented_renderer" in url.lower():
+                    self.log(f'[🌐] native signup instrumented URL: {url[:260]}')
             elif time.time() - _beat >= 30:
                 _beat = time.time()
                 self.log(f'[🌐] native signup still working @ {_key[:100]}')
 
             # --- human verification checkpoint (terminal dead end) -----------
+            _url_low = (url or "").lower()
             if ("confirm you're human" in low or "suspect automated" in low
-                    or "accounts/suspended" in (url or "").lower()):
-                self.log('[🛡️] "Confirm you\'re human" / suspended checkpoint detected — dead end; exiting.')
-                raise IGDeadEnd("Instagram 'Confirm you\'re human' checkpoint — dead end")
+                    or "accounts/suspended" in _url_low
+                    or "__coig_ufac=1" in _url_low
+                    or "/challenge/" in _url_low
+                    or "/checkpoint/" in _url_low):
+                self.log('[🛡️] "Confirm you\'re human" / ufac / suspended checkpoint detected — dead end; exiting.')
+                raise IGDeadEnd("Instagram 'Confirm you're human' checkpoint — dead end")
+
+            # --- stuck "failed to load" screen (fast reload once, then fail fast) ---
+            if "failed to load" in low and "/accounts/signup" in _url_low:
+                if not failed_load_since:
+                    failed_load_since = time.time()
+                if not failed_load_reloaded and time.time() - failed_load_since >= 4:
+                    failed_load_reloaded = True
+                    self.log('[↻] Signup screen showed "failed to load" — reloading once…')
+                    try:
+                        p.reload(wait_until="domcontentloaded", timeout=20000)
+                        p.wait_for_timeout(2500)
+                        continue
+                    except Exception:
+                        pass
+                if time.time() - failed_load_since >= 18:
+                    raise IGDeadEnd("Instagram signup screen stuck on 'failed to load' — fast abort")
+            else:
+                failed_load_since = 0.0
+
             if self._native_phone_walled(p, low):
                 raise IGDeadEnd("Instagram phone wall without email escape — dead end")
             if self._native_live(p, low, url):
@@ -227,6 +254,37 @@ class IgNativeMixin:
                 self._tap_text(p, ("Next",))
                 p.wait_for_timeout(3500)
                 continue
+            # --- birthday confirmation (age gate result) ----------------------
+            # This modal sits ON TOP of the "How old are you?" screen, so the
+            # combined frame text still contains "how old are you" and "age
+            # next...". Check the confirmation FIRST or the loop keeps filling
+            # the age field underneath instead of pressing OK (observed live
+            # 2026-12-20: 6 identical "[age] filled Age=31" lines).
+            if "setting your birthday" in low or "you're setting your birthday" in low:
+                clicked = self._native_click_button(p, ("ok", "okay", "confirm"))
+                self.log(f"[age] birthday confirmation OK clicked={clicked}")
+                p.wait_for_timeout(3000)
+                continue
+            # --- age gate (new US/social variant) ----------------------------
+            # Seen live 2026-12-20 through US VPN: "What's your birthday?"
+            # advances to "How old are you? Age [input] Next · Use date of
+            # birth · I already have…". The date-field helper logs nothing
+            # there, Next lands on this screen, and without an age branch the
+            # old loop sat on it until the 300 s deadline (same class of dead
+            # stop as the terms screen). The mobile app fills the Age edit and
+            # taps Next (emu/direct_signup.py:birthday).
+            if "how old are you" in low:
+                try:
+                    age = max(21, min(40, 2026 - int(dob[0])))
+                except Exception:
+                    age = 30
+                if not getattr(self, "_native_age_gate_logged", False):
+                    self._native_age_gate_logged = True
+                    self.log("[age-debug] screen: " + low[:500].replace("\n", " | "))
+                if not self._native_age_gate(p, age):
+                    self.log('[age] age gate could not be filled in main/child frames')
+                p.wait_for_timeout(3500)
+                continue
             # --- birthday ----------------------------------------------------
             if "birthday" in low or "birth date" in low or "birthdate" in low:
                 self._native_set_dob(p, dob)
@@ -234,10 +292,29 @@ class IgNativeMixin:
                 p.wait_for_timeout(3500)
                 continue
             # --- consent -----------------------------------------------------
+            # CRITICAL: Do NOT disconnect the proxy here while IG is still
+            # completing the /accounts/signup -> /accounts/registered/ redirect.
+            # Killing the tunnel mid-redirect causes an instant continent jump
+            # (US -> host IP) which triggers __coig_ufac=1 human checkpoints.
+            # Disconnect happens cleanly in run_native_cycle.py AFTER the feed
+            # loads cleanly and passes the checkpoint check.
             if "agree to instagram" in low or "allow the following" in low:
-                self._tap_text(p, ("I agree", "Allow and continue"))
-                p.wait_for_timeout(5000)
+                now_t = time.time()
+                if not terms_since:
+                    terms_since = now_t
+                # Do NOT re-click while Instagram's registration spinner is submitting
+                # (proof: 4.5s retry caused 3x duplicate clicks during the 10-14s redirect).
+                if terms_clicks == 0 or (now_t - terms_last_click) >= 12.0:
+                    if terms_clicks < 4 and self._native_accept_terms(p):
+                        terms_clicks += 1
+                        terms_last_click = time.time()
+                p.wait_for_timeout(2500)
+                if time.time() - terms_since > 150:
+                    raise IGDeadEnd("IG terms screen did not advance after 150s — dead cycle")
                 continue
+            terms_since = 0.0
+            terms_clicks = 0
+            terms_last_click = 0.0
             # --- save-login modal --------------------------------------------
             if "save your login info" in low or "save login info" in low:
                 self._tap_text(p, ("Not now", "Save"))
@@ -272,12 +349,15 @@ class IgNativeMixin:
                     return True
                 # Cookie wall first (it covers the entry buttons).
                 if not self._tap_text(p, ("Allow all cookies", "Only allow essential cookies")):
-                    if self._tap_text(p, ("Create new account", "Sign up")):
+                    if self._tap_text(p, ("Create new account", "Sign up", "Sign up with email")):
                         self.log('[➡️] Native signup: tapped front-door entry.')
                     else:
-                        p.wait_for_timeout(2000)
+                        if not low.strip():
+                            p.wait_for_timeout(3000)
+                        else:
+                            p.wait_for_timeout(2000)
                         continue
-                p.wait_for_timeout(3000)
+                p.wait_for_timeout(3500)
         return False
 
     def _native_running(self) -> bool:
@@ -307,6 +387,315 @@ class IgNativeMixin:
         """Mandatory wall = phone screen with NO email escape."""
         return ("what's your mobile number" in low
                 and "sign up with email" not in low)
+
+    def _native_page_text(self, p) -> str:
+        """Visible text from the page AND its child frames (lowercase).
+
+        The mobile signup sometimes swaps to an instrumented-renderer shell
+        where the main document's body is empty while the real content is in
+        a frame. Reading only p.inner_text('body') made the loop blind and
+        left every slot "still working" until the 300 s deadline.
+        """
+        main_text = ""
+        try:
+            main_text = p.inner_text("body", timeout=3000) or ""
+        except Exception:
+            pass
+        # Fast path: a normal page always has its text in the main document.
+        # Do NOT poll all frames on every loop — a hidden/slow child frame can
+        # burn the default 30 s timeout and wedge the whole signup loop (seen
+        # 2026-12-19: stuck at "create a password" for 70 s+).
+        if len(main_text.strip()) >= 20:
+            return main_text.lower()
+        parts = [main_text]
+        try:
+            main = p.main_frame
+            for fr in p.frames:
+                if fr == main:
+                    continue
+                try:
+                    t = fr.inner_text("body", timeout=900) or ""
+                    if t.strip():
+                        parts.append(t)
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return " ".join(parts).lower()
+
+    def _native_accept_terms(self, p) -> bool:
+        """Scroll the terms page and click "I agree" with a REAL mouse click.
+
+        Learned live: the mobile terms screen's I-agree control is a DIV that
+        swallows the first 1-2 JS-dispatched taps; the vault runbook says
+        "DIV[role=button] -> real mouse click, retried up to 3x, loop until
+        URL leaves /accounts/signup". The old _tap_text() path only dispatched
+        synthetic pointer events, so every slot sat on "agree to instagram's
+        terms and policies" until the signup deadline.
+        """
+        try:
+            p.evaluate(
+                """() => {
+                    try {
+                        document.querySelectorAll('div,[role="dialog"],section,body').forEach(el => {
+                            try {
+                                if (el.scrollHeight > el.clientHeight + 8) el.scrollTop = el.scrollHeight;
+                            } catch (e) {}
+                        });
+                        window.scrollTo(0, document.body.scrollHeight);
+                    } catch (e) {}
+                }"""
+            )
+        except Exception:
+            pass
+        p.wait_for_timeout(250)
+        wants = {
+            "i agree", "agree", "agree and continue", "i agree and continue",
+            "allow and continue", "allow and create", "allow the following",
+            "continue",
+        }
+        targets = [p]
+        try:
+            main = p.main_frame
+            targets += [fr for fr in p.frames if fr != main]
+        except Exception:
+            pass
+        for tgt in targets:
+            try:
+                controls = tgt.locator(
+                    'button, [role="button"], input[type="button"], input[type="submit"]'
+                ).all()
+            except Exception:
+                continue
+            for el in controls:
+                try:
+                    if not el.is_visible():
+                        continue
+                    try:
+                        txt = (el.inner_text() or "").strip()
+                    except Exception:
+                        txt = ""
+                    if not txt:
+                        try:
+                            txt = el.get_attribute("value") or ""
+                        except Exception:
+                            txt = ""
+                    label = " ".join(txt.lower().split())
+                    if not label or len(label) > 32 or label not in wants:
+                        continue
+                    try:
+                        if (el.get_attribute("aria-disabled") or "").lower() == "true":
+                            continue
+                        if (el.get_attribute("aria-busy") or "").lower() == "true":
+                            continue
+                    except Exception:
+                        pass
+                    try:
+                        if el.is_disabled():
+                            continue
+                    except Exception:
+                        pass
+                    try:
+                        el.scroll_into_view_if_needed(timeout=1500)
+                    except Exception:
+                        pass
+                    box = None
+                    try:
+                        box = el.bounding_box()
+                    except Exception:
+                        pass
+                    if box and box.get("width", 0) > 0 and box.get("height", 0) > 0:
+                        cx = box["x"] + box["width"] / 2.0
+                        cy = box["y"] + box["height"] / 2.0
+                        p.mouse.click(cx, cy)
+                        self.log(f"[terms] real mouse click on '{txt.strip()}' at ({int(cx)},{int(cy)})")
+                    else:
+                        el.click(force=True, timeout=2500)
+                        self.log(f"[terms] forced click on '{txt.strip()}'")
+                    return True
+                except Exception:
+                    continue
+        # Last resort: the terms page sometimes renders the I-agree control as
+        # a styled DIV without role=button. Click the smallest visible element
+        # whose exact text matches; a trusted mouse click still bubbles to the
+        # React handler on its parent.
+        try:
+            hit = p.evaluate(
+                """(wants) => {
+                    const els = Array.from(document.querySelectorAll('button,a,div,span,p'));
+                    let best = null;
+                    for (const el of els) {
+                        const t = ((el.innerText || el.textContent || '').trim().toLowerCase()).replace(/\\s+/g, ' ');
+                        if (!t || !wants.includes(t)) continue;
+                        if (el.getAttribute && (el.getAttribute('aria-disabled') === 'true' || el.getAttribute('aria-busy') === 'true')) continue;
+                        const r = el.getBoundingClientRect();
+                        if (r.width <= 0 || r.height <= 0) continue;
+                        const st = getComputedStyle(el);
+                        if (st.display === 'none' || st.visibility === 'hidden' || st.pointerEvents === 'none') continue;
+                        if (el.querySelector && el.querySelector('button,[role="button"],a')) continue;
+                        const area = r.width * r.height;
+                        if (!best || area < best.area) {
+                            best = { x: r.left + r.width / 2, y: r.top + r.height / 2,
+                                     label: t, area: area };
+                        }
+                    }
+                    return best;
+                }""",
+                sorted(wants),
+            )
+            if hit and hit.get("label"):
+                p.mouse.click(hit["x"], hit["y"])
+                self.log(f"[terms] real mouse click on '<{hit['label']}>' element at ({int(hit['x'])},{int(hit['y'])})")
+                return True
+        except Exception:
+            pass
+        now = time.time()
+        if now - getattr(self, "_native_terms_warn_at", 0.0) > 15:
+            self._native_terms_warn_at = now
+            self.log("[terms] I-agree control not visible yet — will retry")
+        return False
+
+    def _native_click_button(self, p, labels, targets=None) -> bool:
+        """Click an exact-label button in the main page or any child frame.
+
+        Coordinates come from the locator's bounding box and the click is a
+        trusted ``page.mouse.click`` (Bloks / React controls ignore synthetic
+        events). Returns True when a control was clicked.
+        """
+        wants = {" ".join(str(x).lower().split()) for x in (labels or ())}
+        if targets is None:
+            targets = [p]
+            try:
+                targets += [fr for fr in p.frames if fr != p.main_frame]
+            except Exception:
+                pass
+        for tgt in targets:
+            try:
+                controls = tgt.locator(
+                    'button, [role="button"], input[type="button"], input[type="submit"], a[role="button"]'
+                ).all()
+            except Exception:
+                continue
+            for el in controls:
+                try:
+                    if not el.is_visible():
+                        continue
+                    try:
+                        txt = (el.inner_text() or "").strip()
+                    except Exception:
+                        txt = ""
+                    if not txt:
+                        try:
+                            txt = el.get_attribute("value") or ""
+                        except Exception:
+                            txt = ""
+                    label = " ".join(txt.lower().split())
+                    if not label or label not in wants:
+                        continue
+                    try:
+                        if (el.get_attribute("aria-disabled") or "").lower() == "true":
+                            continue
+                        if (el.get_attribute("aria-busy") or "").lower() == "true":
+                            continue
+                    except Exception:
+                        pass
+                    try:
+                        if el.is_disabled():
+                            continue
+                    except Exception:
+                        pass
+                    try:
+                        el.scroll_into_view_if_needed(timeout=1500)
+                    except Exception:
+                        pass
+                    box = None
+                    try:
+                        box = el.bounding_box()
+                    except Exception:
+                        pass
+                    if box and box.get("width", 0) > 0 and box.get("height", 0) > 0:
+                        p.mouse.click(box["x"] + box["width"] / 2.0,
+                                      box["y"] + box["height"] / 2.0)
+                    else:
+                        el.click(force=True, timeout=2500)
+                    return True
+                except Exception:
+                    continue
+        return False
+
+    def _native_age_gate(self, p, age) -> bool:
+        """Fill the "How old are you?" age input and tap Next (frames included).
+
+        This screen appears after "What's your birthday?" on the US/locale
+        variant. Its edit + Next button can live in a child frame, which the
+        old main-page helpers never saw; the loop then re-filled nothing and
+        sat here until the signup deadline.
+        """
+        targets = [p]
+        try:
+            targets += [fr for fr in p.frames if fr != p.main_frame]
+        except Exception:
+            pass
+        selectors = (
+            'input[name="age"]',
+            'input[aria-label*="Age" i]',
+            'input[placeholder*="Age" i]',
+            'input[inputmode="numeric"]',
+            'input[type="number"]',
+            'input[type="tel"]',
+            'input[type="text"]',
+        )
+        for tgt in targets:
+            for sel in selectors:
+                try:
+                    cands = tgt.locator(sel).all()
+                except Exception:
+                    continue
+                for inp in cands:
+                    try:
+                        if not inp.is_visible():
+                            continue
+                        itype = (inp.get_attribute("type") or "").lower()
+                        if itype in ("hidden", "password", "checkbox", "radio",
+                                     "submit", "button", "email"):
+                            continue
+                        val = ""
+                        try:
+                            self._human_type(inp, str(age))
+                            val = inp.input_value(timeout=800) or ""
+                        except Exception:
+                            val = ""
+                        if val.strip() != str(age):
+                            try:
+                                inp.click(force=True, timeout=1500)
+                            except Exception:
+                                pass
+                            try:
+                                inp.fill(str(age))
+                                val = inp.input_value(timeout=800) or ""
+                            except Exception:
+                                pass
+                        if val.strip() != str(age):
+                            try:
+                                self._react_set_value(inp, str(age))
+                                val = inp.input_value(timeout=800) or ""
+                            except Exception:
+                                pass
+                        frame_note = "main" if tgt is p else "child-frame"
+                        self.log(f"[age] filled Age={age} via {sel} (val={val!r}, {frame_note})")
+                        clicked = self._native_click_button(p, ("next",), targets=[tgt])
+                        if not clicked:
+                            clicked = self._native_click_button(p, ("next",))
+                            if not clicked:
+                                try:
+                                    inp.press("Enter")
+                                except Exception:
+                                    pass
+                        self.log(f"[age] next clicked={clicked}")
+                        return True
+                    except Exception:
+                        continue
+        return False
 
     def _native_on_email(self, low: str) -> bool:
         return ("what's your email" in low or "enter the email where you can be contacted" in low)
@@ -482,7 +871,12 @@ class IgNativeMixin:
         except Exception:
             pass
         try:
-            self.ig_dismiss_onboarding()
+            # Native 2FA tasks do NOT need the follow warm-up. The old default
+            # (follow=True) burned 2 follows on suggested profiles right after
+            # signup; the new "Create Insta 2FA" workspace opts out explicitly.
+            _follow = str(os.environ.get("INSTA_NATIVE_FOLLOW", "0")).strip().lower() \
+                not in ("0", "false", "no", "off", "")
+            self.ig_dismiss_onboarding(follow=_follow)
         except Exception:
             pass
         try:
@@ -498,9 +892,18 @@ class IgNativeMixin:
             try:
                 el = p.locator(sel).first
                 if el.count() > 0:
-                    href = (el.get_attribute("href") or "").strip("/")
-                    if href and "/" not in href and "." not in href:
-                        return href
+                    href = (el.get_attribute("href") or "").strip()
+                    # Real profile hrefs are "/<username>/". Reject nav placeholders
+                    # such as "#", "/explore/", "/reels/" — returning "#" made the
+                    # caller think the live username differed from the bot login
+                    # and abort AFTER the account had already been created.
+                    if (href.startswith("/") and href != "/"
+                            and not href.startswith("//") and "/" not in href[1:].rstrip("/")
+                            and "." not in href[1:].strip("/")):
+                        who = href.strip("/")
+                        if who and who not in ("explore", "reels", "direct",
+                                               "notifications", "accounts", "stories"):
+                            return who
             except Exception:
                 continue
         return ""

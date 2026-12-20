@@ -178,6 +178,12 @@ class IgAcReauthMixin:
                 except TypeError:
                     code = fetcher("instagram")
                 except Exception as exc:
+                    # A dead bot task / missing 2FA-key prompt is fatal for the
+                    # whole cycle. Swallowing it here made _ac_reauth and the
+                    # direct 2FA loop hammer "Fetch" for minutes after the bot
+                    # task had already expired.
+                    if isinstance(exc, IGDeadEnd):
+                        raise
                     self.log(f'[ac] fetch_code error: {exc}')
                 if code:
                     break

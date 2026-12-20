@@ -73,19 +73,37 @@ def _one_account(a, bots):
         rec["error"] = "no MTProto session file"
         return rec
 
-    client = None
-    try:
-        client = _make_client(tid, sess)
-        client.connect()
-        if not client.is_user_authorized():
-            raise RuntimeError("session not logged in")
-        rec["bots"] = [_start_bot(tid, b, client) for b in bots]
-        rec["ok"] = any(r.get("ok") for r in rec["bots"])
-    except Exception as exc:
-        rec["error"] = ("busy — session held by a running worker"
-                        if _is_locked(exc) else str(exc))
-    finally:
-        _close_client(client)
+    # A Telethon .session is SQLite and only one process can hold its write
+    # lock. A balance probe / manager status / just-finished worker may still
+    # be closing the handle when the button is pressed — that is TRANSIENT and
+    # must not mark the account "busy — session held by a running worker".
+    # Retry the lock with a short backoff; real leases are already refused by
+    # M.guard above (skipped) and never reach this loop.
+    last_err = None
+    for attempt in range(6):
+        client = None
+        try:
+            client = _make_client(tid, sess)
+            client.connect()
+            if not client.is_user_authorized():
+                raise RuntimeError("session not logged in")
+            rec["bots"] = [_start_bot(tid, b, client) for b in bots]
+            rec["ok"] = any(r.get("ok") for r in rec["bots"])
+            rec.pop("error", None)
+            last_err = None
+            break
+        except Exception as exc:
+            last_err = exc
+            if _is_locked(exc) and attempt < 5:
+                time.sleep(0.8 + 0.7 * attempt)
+                continue
+            rec["error"] = ("busy — session held by a running worker"
+                            if _is_locked(exc) else str(exc))
+            break
+        finally:
+            _close_client(client)
+    if last_err is not None and _is_locked(last_err) and not rec.get("ok"):
+        rec["error"] = "busy — session held by a running worker"
     return rec
 
 

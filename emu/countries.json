@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "countries": [
+    {
+      "iso": "us",
+      "name": "United States",
+      "dial_code": "+1",
+      "phone_len": 10,
+      "phone_prefixes": ["202", "213", "305", "310", "312", "415", "646", "651", "718", "917"],
+      "iccid_prefix": "890126",
+      "timezone": "America/New_York",
+      "tz_prefixes": ["America/", "US/", "Pacific/Honolulu"],
+      "locale": "en-US",
+      "sms_example": "+15551234567",
+      "carriers": [
+        { "id": "us_tmo", "label": "US · T-Mobile (310/260)", "mcc": "310", "mnc": "260", "operator": "T-Mobile", "network": "T-Mobile", "iin": "8901260" },
+        { "id": "us_att", "label": "US · AT&T (310/410)", "mcc": "310", "mnc": "410", "operator": "AT&T", "network": "AT&T", "iin": "8901410" },
+        { "id": "us_vzw", "label": "US · Verizon (311/480)", "mcc": "311", "mnc": "480", "operator": "Verizon", "network": "Verizon", "iin": "891480" }
+      ]
+    },
+    {
+      "iso": "gb",
+      "name": "United Kingdom",
+      "dial_code": "+44",
+      "phone_len": 10,
+      "phone_prefixes": ["740", "750", "770", "771", "780", "791"],
+      "iccid_prefix": "894430",
+      "timezone": "Europe/London",
+      "tz_prefixes": ["Europe/London", "GB"],
+      "locale": "en-GB",
+      "sms_example": "+447700900123",
+      "carriers": [
+        { "id": "gb_ee", "label": "UK · EE (234/30)", "mcc": "234", "mnc": "30", "operator": "EE", "network": "EE", "iin": "894430" },
+        { "id": "gb_vod", "label": "UK · Vodafone (234/15)", "mcc": "234", "mnc": "15", "operator": "vodafone UK", "network": "Vodafone", "iin": "894415" }
+      ]
+    },
+    {
+      "iso": "fr",
+      "name": "France",
+      "dial_code": "+33",
+      "phone_len": 9,
+      "phone_prefixes": ["61", "62", "63", "65", "68", "75", "76", "78"],
+      "iccid_prefix": "893301",
+      "timezone": "Europe/Paris",
+      "tz_prefixes": ["Europe/Paris"],
+      "locale": "fr-FR",
+      "sms_example": "+33612345678",
+      "carriers": [
+        { "id": "fr_org", "label": "FR · Orange (208/01)", "mcc": "208", "mnc": "01", "operator": "Orange F", "network": "Orange", "iin": "893301" },
+        { "id": "fr_sfr", "label": "FR · SFR (208/10)", "mcc": "208", "mnc": "10", "operator": "F SFR", "network": "SFR", "iin": "893310" },
+        { "id": "fr_free", "label": "FR · Free Mobile (208/15)", "mcc": "208", "mnc": "15", "operator": "Free", "network": "Free", "iin": "893315" }
+      ]
+    },
+    {
+      "iso": "de",
+      "name": "Germany",
+      "dial_code": "+49",
+      "phone_len": 10,
+      "phone_prefixes": ["151", "160", "170", "171", "175", "176"],
+      "iccid_prefix": "894901",
+      "timezone": "Europe/Berlin",
+      "tz_prefixes": ["Europe/Berlin"],
+      "locale": "de-DE",
+      "sms_example": "+4915123456789",
+      "carriers": [
+        { "id": "de_tmo", "label": "DE · Telekom (262/01)", "mcc": "262", "mnc": "01", "operator": "Telekom.de", "network": "Telekom", "iin": "894901" },
+        { "id": "de_vod", "label": "DE · Vodafone (262/02)", "mcc": "262", "mnc": "02", "operator": "Vodafone.de", "network": "Vodafone", "iin": "894902" }
+      ]
+    },
+    {
+      "iso": "it",
+      "name": "Italy",
+      "dial_code": "+39",
+      "phone_len": 10,
+      "phone_prefixes": ["320", "331", "335", "340", "347", "388"],
+      "iccid_prefix": "893901",
+      "timezone": "Europe/Rome",
+      "tz_prefixes": ["Europe/Rome"],
+      "locale": "it-IT",
+      "sms_example": "+393201234567",
+      "carriers": [
+        { "id": "it_tim", "label": "IT · TIM (222/01)", "mcc": "222", "mnc": "01", "operator": "TIM", "network": "TIM", "iin": "893901" },
+        { "id": "it_vod", "label": "IT · Vodafone (222/10)", "mcc": "222", "mnc": "10", "operator": "vodafone IT", "network": "Vodafone", "iin": "893910" }
+      ]
+    },
+    {
+      "iso": "es",
+      "name": "Spain",
+      "dial_code": "+34",
+      "phone_len": 9,
+      "phone_prefixes": ["60", "61", "62", "63", "64", "65", "66", "67"],
+      "iccid_prefix": "893407",
+      "timezone": "Europe/Madrid",
+      "tz_prefixes": ["Europe/Madrid"],
+      "locale": "es-ES",
+      "sms_example": "+34612345678",
+      "carriers": [
+        { "id": "es_mov", "label": "ES · Movistar (214/07)", "mcc": "214", "mnc": "07", "operator": "Movistar", "network": "Movistar", "iin": "893407" },
+        { "id": "es_org", "label": "ES · Orange (214/03)", "mcc": "214", "mnc": "03", "operator": "Orange", "network": "Orange", "iin": "893403" }
+      ]
+    },
+    {
+      "iso": "nl",
+      "name": "Netherlands",
+      "dial_code": "+31",
+      "phone_len": 9,
+      "phone_prefixes": ["61", "62", "64", "65", "68"],
+      "iccid_prefix": "893108",
+      "timezone": "Europe/Amsterdam",
+      "tz_prefixes": ["Europe/Amsterdam"],
+      "locale": "nl-NL",
+      "sms_example": "+31612345678",
+      "carriers": [
+        { "id": "nl_kpn", "label": "NL · KPN (204/08)", "mcc": "204", "mnc": "08", "operator": "KPN", "network": "KPN", "iin": "893108" }
+      ]
+    },
+    {
+      "iso": "ca",
+      "name": "Canada",
+      "dial_code": "+1",
+      "phone_len": 10,
+      "phone_prefixes": ["416", "437", "514", "604", "647", "778", "905"],
+      "iccid_prefix": "890172",
+      "timezone": "America/Toronto",
+      "tz_prefixes": ["America/"],
+      "locale": "en-CA",
+      "sms_example": "+14165550199",
+      "carriers": [
+        { "id": "ca_rog", "label": "CA · Rogers (302/720)", "mcc": "302", "mnc": "720", "operator": "ROGERS", "network": "Rogers", "iin": "8901720" },
+        { "id": "ca_bell", "label": "CA · Bell (302/610)", "mcc": "302", "mnc": "610", "operator": "Bell", "network": "Bell", "iin": "8901610" }
+      ]
+    },
+    {
+      "iso": "au",
+      "name": "Australia",
+      "dial_code": "+61",
+      "phone_len": 9,
+      "phone_prefixes": ["40", "41", "42", "43", "45", "47"],
+      "iccid_prefix": "896101",
+      "timezone": "Australia/Sydney",
+      "tz_prefixes": ["Australia/"],
+      "locale": "en-AU",
+      "sms_example": "+61412345678",
+      "carriers": [
+        { "id": "au_tel", "label": "AU · Telstra (505/01)", "mcc": "505", "mnc": "01", "operator": "Telstra", "network": "Telstra", "iin": "896101" },
+        { "id": "au_opt", "label": "AU · Optus (505/02)", "mcc": "505", "mnc": "02", "operator": "OPTUS", "network": "Optus", "iin": "896102" }
+      ]
+    },
+    {
+      "iso": "jp",
+      "name": "Japan",
+      "dial_code": "+81",
+      "phone_len": 10,
+      "phone_prefixes": ["70", "80", "90"],
+      "iccid_prefix": "898110",
+      "timezone": "Asia/Tokyo",
+      "tz_prefixes": ["Asia/Tokyo"],
+      "locale": "ja-JP",
+      "sms_example": "+819012345678",
+      "carriers": [
+        { "id": "jp_doc", "label": "JP · NTT docomo (440/10)", "mcc": "440", "mnc": "10", "operator": "NTT DOCOMO", "network": "NTT DOCOMO", "iin": "898110" }
+      ]
+    },
+    {
+      "iso": "br",
+      "name": "Brazil",
+      "dial_code": "+55",
+      "phone_len": 11,
+      "phone_prefixes": ["119", "219", "319", "419", "519"],
+      "iccid_prefix": "895506",
+      "timezone": "America/Sao_Paulo",
+      "tz_prefixes": ["America/"],
+      "locale": "pt-BR",
+      "sms_example": "+5511987654321",
+      "carriers": [
+        { "id": "br_viv", "label": "BR · Vivo (724/06)", "mcc": "724", "mnc": "06", "operator": "VIVO", "network": "Vivo", "iin": "895506" }
+      ]
+    },
+    {
+      "iso": "in",
+      "name": "India",
+      "dial_code": "+91",
+      "phone_len": 10,
+      "phone_prefixes": ["63", "70", "81", "91", "98", "99"],
+      "iccid_prefix": "899185",
+      "timezone": "Asia/Kolkata",
+      "tz_prefixes": ["Asia/Kolkata", "Asia/Calcutta"],
+      "locale": "en-IN",
+      "sms_example": "+919812345678",
+      "carriers": [
+        { "id": "in_jio", "label": "IN · Jio (405/854)", "mcc": "405", "mnc": "854", "operator": "JIO", "network": "Jio 4G", "iin": "8991854" },
+        { "id": "in_air", "label": "IN · Airtel (404/10)", "mcc": "404", "mnc": "10", "operator": "airtel", "network": "Airtel", "iin": "899110" }
+      ]
+    },
+    {
+      "iso": "mx",
+      "name": "Mexico",
+      "dial_code": "+52",
+      "phone_len": 10,
+      "phone_prefixes": ["55", "33", "81", "56"],
+      "iccid_prefix": "895202",
+      "timezone": "America/Mexico_City",
+      "tz_prefixes": ["America/"],
+      "locale": "es-MX",
+      "sms_example": "+525512345678",
+      "carriers": [
+        { "id": "mx_tel", "label": "MX · Telcel (334/020)", "mcc": "334", "mnc": "020", "operator": "TELCEL", "network": "Telcel", "iin": "8952020" }
+      ]
+    },
+    {
+      "iso": "pl",
+      "name": "Poland",
+      "dial_code": "+48",
+      "phone_len": 9,
+      "phone_prefixes": ["50", "51", "53", "60", "66", "69", "72", "78", "79"],
+      "iccid_prefix": "894803",
+      "timezone": "Europe/Warsaw",
+      "tz_prefixes": ["Europe/Warsaw"],
+      "locale": "pl-PL",
+      "sms_example": "+48501234567",
+      "carriers": [
+        { "id": "pl_org", "label": "PL · Orange (260/03)", "mcc": "260", "mnc": "03", "operator": "Orange", "network": "Orange PL", "iin": "894803" }
+      ]
+    },
+    {
+      "iso": "tr",
+      "name": "Turkey",
+      "dial_code": "+90",
+      "phone_len": 10,
+      "phone_prefixes": ["530", "532", "533", "535", "536", "537", "542", "555"],
+      "iccid_prefix": "899001",
+      "timezone": "Europe/Istanbul",
+      "tz_prefixes": ["Europe/Istanbul", "Asia/Istanbul"],
+      "locale": "tr-TR",
+      "sms_example": "+905321234567",
+      "carriers": [
+        { "id": "tr_tcell", "label": "TR · Turkcell (286/01)", "mcc": "286", "mnc": "01", "operator": "TURKCELL", "network": "Turkcell", "iin": "899001" }
+      ]
+    },
+    {
+      "iso": "id",
+      "name": "Indonesia",
+      "dial_code": "+62",
+      "phone_len": 10,
+      "phone_prefixes": ["811", "812", "813", "821", "852", "853"],
+      "iccid_prefix": "896210",
+      "timezone": "Asia/Jakarta",
+      "tz_prefixes": ["Asia/Jakarta", "Asia/Makassar"],
+      "locale": "id-ID",
+      "sms_example": "+6281234567890",
+      "carriers": [
+        { "id": "id_tsel", "label": "ID · Telkomsel (510/10)", "mcc": "510", "mnc": "10", "operator": "TELKOMSEL", "network": "Telkomsel", "iin": "896210" }
+      ]
+    },
+    {
+      "iso": "ae",
+      "name": "United Arab Emirates",
+      "dial_code": "+971",
+      "phone_len": 9,
+      "phone_prefixes": ["50", "52", "54", "55", "56", "58"],
+      "iccid_prefix": "899710",
+      "timezone": "Asia/Dubai",
+      "tz_prefixes": ["Asia/Dubai"],
+      "locale": "en-AE",
+      "sms_example": "+971501234567",
+      "carriers": [
+        { "id": "ae_etis", "label": "AE · Etisalat (424/02)", "mcc": "424", "mnc": "02", "operator": "etisalat", "network": "Etisalat", "iin": "8997102" }
+      ]
+    },
+    {
+      "iso": "sg",
+      "name": "Singapore",
+      "dial_code": "+65",
+      "phone_len": 8,
+      "phone_prefixes": ["81", "82", "83", "84", "85", "90", "91", "92", "96", "97"],
+      "iccid_prefix": "896501",
+      "timezone": "Asia/Singapore",
+      "tz_prefixes": ["Asia/Singapore"],
+      "locale": "en-SG",
+      "sms_example": "+6591234567",
+      "carriers": [
+        { "id": "sg_sing", "label": "SG · Singtel (525/01)", "mcc": "525", "mnc": "01", "operator": "Singtel", "network": "Singtel", "iin": "896501" }
+      ]
+    },
+    {
+      "iso": "ru",
+      "name": "Russia",
+      "dial_code": "+7",
+      "phone_len": 10,
+      "phone_prefixes": ["903", "910", "916", "925", "926", "965", "985"],
+      "iccid_prefix": "897010",
+      "timezone": "Europe/Moscow",
+      "tz_prefixes": ["Europe/", "Asia/"],
+      "locale": "ru-RU",
+      "sms_example": "+79161234567",
+      "carriers": [
+        { "id": "ru_mts", "label": "RU · MTS (250/01)", "mcc": "250", "mnc": "01", "operator": "MTS RUS", "network": "MTS", "iin": "8970101" }
+      ]
+    }
+  ]
+}

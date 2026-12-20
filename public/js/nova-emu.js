@@ -110,7 +110,7 @@
 #emu-root .top .search{min-width:0!important;width:min(240px,100%)}
 #emu-root .stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important}
 #emu-root .cards{grid-template-columns:repeat(auto-fill,minmax(min(236px,100%),1fr))!important}
-#emu-root .inst2{min-width:0}
+#emu-root .inst2{min-width:0;contain:layout style}
 #emu-root .inst2 .acts{flex-wrap:wrap}
 #emu-root .inst2 .acts .b{flex:1 1 auto;min-width:0;white-space:nowrap}
 #emu-root .inst2 .acts2{flex-wrap:wrap!important}
@@ -118,6 +118,29 @@
 #emu-root .bulk{overflow:visible}
 #emu-root .nav{flex-wrap:wrap!important}
 #emu-root .nav .hostbox{margin-left:0!important}
+#emu-root .badge.b-warn{color:var(--warn);border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.08)}
+#emu-root .badge.b-lan{color:var(--ac2);border-color:rgba(77,225,193,.32);background:rgba(77,225,193,.08)}
+#emu-root .badge.b-geo{color:#93c5fd;border-color:rgba(96,165,250,.35);background:rgba(96,165,250,.1);font-size:10px;padding:1px 6px}
+dialog.emu-cfm{border:1px solid var(--line2);border-radius:16px;padding:0;background:linear-gradient(180deg,var(--panel2),var(--panel));color:var(--tx);box-shadow:0 24px 60px -12px rgba(0,0,0,.85);width:min(440px,calc(100vw - 32px));max-width:none}
+dialog.emu-cfm:modal{overscroll-behavior:contain;margin:auto}
+dialog.emu-cfm[open]{animation:emu-in .16s ease}
+dialog.emu-cfm::backdrop{overflow:hidden;overscroll-behavior:contain;background:rgba(3,5,9,.76);backdrop-filter:blur(5px)}
+#emu-root .cfm-in{padding:20px 22px;margin:0}
+#emu-root .cfm-hd{display:flex;align-items:flex-start;gap:12px}
+#emu-root .cfm-ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;background:rgba(124,140,255,.14);color:var(--ac);border:1px solid rgba(124,140,255,.28)}
+#emu-root .cfm-ic.dng{background:rgba(248,113,113,.13);color:var(--bad);border-color:rgba(248,113,113,.3)}
+#emu-root .cfm-ic.warn{background:rgba(251,191,36,.12);color:var(--warn);border-color:rgba(251,191,36,.3)}
+#emu-root .cfm-title{margin:0;font-size:16px;font-weight:700;letter-spacing:-.01em;color:var(--tx)}
+#emu-root .cfm-msg{margin:6px 0 0;font-size:13px;line-height:1.5;color:var(--mut);white-space:pre-line}
+#emu-root .cfm-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+#emu-root .cfm-pill{font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--bg2);border:1px solid var(--line);color:var(--mut)}
+#emu-root .cfm-pill.bad{color:#fca5a5;border-color:rgba(248,113,113,.3);background:rgba(248,113,113,.08)}
+#emu-root .cfm-pill.ok{color:var(--ac2);border-color:rgba(77,225,193,.3);background:rgba(77,225,193,.08)}
+#emu-root .cfm-ft{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+#emu-root .b.dng-fill{background:linear-gradient(135deg,#ef4444,#dc2626);border:0;color:#fff;font-weight:600}
+#emu-root .b.dng-fill:hover{filter:brightness(1.1)}
+#emu-root .b.warn-fill{background:linear-gradient(135deg,#f59e0b,#d97706);border:0;color:#1a1103;font-weight:600}
+#emu-root .b.warn-fill:hover{filter:brightness(1.08)}
 `;
     emuRoot.appendChild(st2);
     var wrap = document.createElement('div');
@@ -140,6 +163,7 @@
 <symbol id="emu-i-rec" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
 <symbol id="emu-i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 <symbol id="emu-i-hammer" viewBox="0 0 24 24"><path d="M14 4l6 6-3 3-6-6zM12 8L4 16l4 4 8-8"/></symbol>
+<symbol id="emu-i-warn" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.3 3.9L1.8 18.5A2 2 0 003.5 21.5h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></symbol>
 </defs></svg>
 
 <div class="app">
@@ -207,18 +231,18 @@
  </section>
 </main></div>
 
-<div class="modal" id="emu-modal" onclick="EmuDash.if(event.target===this)EmuDash.closeCreate()"><div class="card">
+<div class="modal" id="emu-modal"><div class="card">
  <h3>New instance <button class="b sm ic" style="margin-left:auto" onclick="EmuDash.closeCreate()"><svg><use href="#emu-i-x"/></svg></button></h3>
  <div class="grid2">
-  <label>Name<input id="emu-n_name" placeholder="redroid2"></label>
+  <label>Name<input id="emu-n_name" placeholder="ig2"></label>
   <label>Image<select id="emu-n_image"></select></label>
  </div>
  <div id="emu-gappsnote" class="muted" style="margin:8px 0 0"></div>
  <div class="grid3" style="margin-top:12px">
-  <label>Width<input id="emu-n_w" type="number" value="720"></label>
-  <label>Height<input id="emu-n_h" type="number" value="1280"></label>
-  <label>DPI<input id="emu-n_dpi" type="number" value="280"></label>
-  <label>FPS<input id="emu-n_fps" type="number" value="60"></label>
+  <label>Width<input id="emu-n_w" type="number" value="1080"></label>
+  <label>Height<input id="emu-n_h" type="number" value="2400"></label>
+  <label>DPI<input id="emu-n_dpi" type="number" value="409"></label>
+  <label>FPS<input id="emu-n_fps" type="number" value="90"></label>
   <label>RAM limit (MB)<input id="emu-n_mem" type="number" value="4096"></label>
   <label>CPU limit<input id="emu-n_cpu" type="number" value="4"></label>
  </div>
@@ -227,16 +251,17 @@
    <label>SIM preset<select id="emu-n_preset"></select></label>
    <label>Device profile<select id="emu-n_device"></select></label>
   </div>
-  <div class="muted" style="margin-top:6px">SIM + device IDs baked at create (BOOT) and editable anytime via <b>SIM / Device</b>.</div>
+  <div class="muted" style="margin-top:6px">SIM + device IDs + display geometry sync automatically from Device profile.</div>
  <label style="margin-top:12px">Install apps after boot <span class="muted">(from your app library)</span></label>
  <div class="pick" id="emu-n_apps"><div class="muted">No app files found in ~/Downloads.</div></div>
  <div class="row" style="margin-top:18px;justify-content:flex-end"><button class="b" onclick="EmuDash.closeCreate()">Cancel</button><button class="b pri" id="emu-createbtn" onclick="EmuDash.createInst()">Create instance</button></div>
 </div></div>
-<div class="modal" id="emu-spoofModal" onclick="EmuDash.if(event.target===this)EmuDash.closeSpoof()"><div class="card" style="width:min(640px,100%)">
+<div class="modal" id="emu-spoofModal"><div class="card" style="width:min(640px,100%)">
  <h3><span id="emu-sp_title">SIM / Device</span> <button class="b sm ic" style="margin-left:auto" onclick="EmuDash.closeSpoof()"><svg><use href="#emu-i-x"/></svg></button></h3>
  <div class="muted" id="emu-sp_note" style="margin-bottom:10px">LIVE props apply in seconds. IMEI / build / serial need <b>Recreate</b>.</div>
- <div class="grid2">
-  <label>Preset<select id="emu-sp_preset"></select></label>
+ <div class="grid3">
+  <label>Country<select id="emu-sp_country"></select></label>
+  <label>Carrier preset<select id="emu-sp_preset"></select></label>
   <label>Device<select id="emu-sp_device"></select></label>
  </div>
  <div class="grid3" style="margin-top:12px">
@@ -270,28 +295,57 @@
  </div>
  <div class="row"><button class="b sm" onclick="EmuDash.sendSMS()">Inject SMS</button><button class="b sm" onclick="EmuDash.simCall()">Simulate call</button></div>
 </div></div>
-<div class="modal" id="emu-proxyModal" onclick="EmuDash.if(event.target===this)EmuDash.closeProxy()"><div class="card" style="width:min(560px,100%)">
- <h3><span id="emu-px_title">Proxy</span> <button class="b sm ic" style="margin-left:auto" onclick="EmuDash.closeProxy()"><svg><use href="#emu-i-x"/></svg></button></h3>
+<div class="modal" id="emu-proxyModal"><div class="card" style="width:min(580px,100%)">
+ <h3><span id="emu-px_title">Proxy</span> <button type="button" class="b sm ic" style="margin-left:auto" onclick="EmuDash.closeProxy()"><svg><use href="#emu-i-x"/></svg></button></h3>
  <div class="muted" id="emu-px_note" style="margin-bottom:12px">All app traffic egresses through this proxy only while connected from this UI.</div>
+ <div class="grid2" style="margin-bottom:10px">
+  <label for="emu-px_pool">Pick from Proxy Pool <span class="muted">(1-click)</span>
+   <select id="emu-px_pool" onchange="EmuDash.pxPickPool()"></select>
+  </label>
+  <label for="emu-px_country">Proxy country <span class="muted">(exit geo)</span>
+   <select id="emu-px_country" onchange="EmuDash.pxPickCountry()">
+    <option value="">Default (as in credential)</option>
+    <option value="IT">Italy (IT)</option>
+    <option value="FR">France (FR)</option>
+    <option value="US">United States (US)</option>
+    <option value="GB">United Kingdom (GB)</option>
+    <option value="DE">Germany (DE)</option>
+    <option value="ES">Spain (ES)</option>
+    <option value="NL">Netherlands (NL)</option>
+    <option value="CA">Canada (CA)</option>
+    <option value="AU">Australia (AU)</option>
+    <option value="JP">Japan (JP)</option>
+    <option value="BR">Brazil (BR)</option>
+    <option value="custom">Custom ISO…</option>
+   </select>
+  </label>
+ </div>
+ <label id="emu-px_cc_wrap" hidden style="margin-bottom:10px">Custom 2-letter ISO code
+  <input id="emu-px_country_custom" maxlength="2" placeholder="e.g. CH" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase;max-width:120px" oninput="EmuDash.pxPickCountry()">
+ </label>
+ <label style="margin-bottom:10px">Quick paste <span class="muted">(host:port:user:pass or socks5://user:pass@host:port)</span>
+  <input id="emu-px_paste" placeholder="paste line to auto-fill below…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" oninput="EmuDash.pxParsePaste(this.value)">
+ </label>
  <div class="grid2">
   <label>Type<select id="emu-px_kind"><option value="http">HTTP</option><option value="socks5">SOCKS5</option></select></label>
   <label>Port<input id="emu-px_port" inputmode="numeric" placeholder="8080"></label>
  </div>
- <label style="margin-top:12px">Host<input id="emu-px_host" placeholder="proxy.example.com" autocomplete="off" spellcheck="false"></label>
+ <label style="margin-top:12px">Host<input id="emu-px_host" placeholder="proxy.example.com" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"></label>
  <div class="grid2" style="margin-top:12px">
-  <label>User <span class="muted">(optional)</span><input id="emu-px_user" autocomplete="off" spellcheck="false"></label>
+  <label>User <span class="muted">(optional)</span><input id="emu-px_user" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"></label>
   <label>Password <span class="muted">(optional)</span><input id="emu-px_pass" type="password" autocomplete="new-password"></label>
  </div>
+ <label class="chk" style="margin-top:10px"><input id="emu-px_sync_country" type="checkbox"> Also align SIM, ICCID, phone, timezone &amp; locale to proxy country</label>
  <pre id="emu-px_result" hidden style="margin-top:12px"></pre>
  <div class="row" style="margin-top:16px;flex-wrap:wrap;justify-content:flex-start">
-  <button class="b pri" onclick="EmuDash.pxApply()">Apply &amp; connect</button>
-  <button class="b" onclick="EmuDash.pxTest()">Test</button>
-  <button class="b" onclick="EmuDash.pxSaved()">Load saved</button>
-  <button class="b dng" onclick="EmuDash.proxyOff()">Disconnect</button>
+  <button type="button" class="b pri" onclick="EmuDash.pxApply()">Apply &amp; connect</button>
+  <button type="button" class="b" onclick="EmuDash.pxTest()">Test exit IP</button>
+  <button type="button" class="b" onclick="EmuDash.pxSaved()">Load saved</button>
+  <button type="button" class="b dng" onclick="EmuDash.proxyOff()">Disconnect</button>
  </div>
- <div class="muted" style="margin-top:10px;font-size:11.5px">Test checks the credential from the host and reports the exit IP the device will present — no device is touched.</div>
+ <div class="muted" style="margin-top:10px;font-size:11.5px">Rewrites <span class="mono">-country-XX</span> / <span class="mono">-region-XX</span> before connecting when a country is chosen. Test checks upstream from the host without touching the device.</div>
 </div></div>
-<div class="modal" id="emu-labModal" onclick="EmuDash.if(event.target===this)EmuDash.closeLab()"><div class="card" style="width:min(640px,100%)">
+<div class="modal" id="emu-labModal"><div class="card" style="width:min(640px,100%)">
  <h3><span id="emu-lb_title">Device Lab</span> <button class="b sm ic" style="margin-left:auto" onclick="EmuDash.closeLab()"><svg><use href="#emu-i-x"/></svg></button></h3>
  <div class="muted" style="margin-bottom:10px">Genymotion widgets, live — no recreate. Camera / fingerprint / sensors have no HAL in Redroid: Caps shows the truth.</div>
  <div class="row"><button class="b sm" onclick="EmuDash.loadCaps()">Check capabilities</button><span class="muted">test-keys · userdebug · su · camera/fp HAL</span></div>
@@ -315,6 +369,22 @@
  <div style="margin-top:12px"><b>Screen record</b><div class="row"><button class="b sm pri" onclick="EmuDash.recStart()">Start</button><button class="b sm" onclick="EmuDash.recStop()">Stop + download</button><span class="muted" id="emu-lb_rec"></span></div></div>
  <pre id="emu-lb_log" hidden style="margin-top:10px"></pre>
 </div></div>
+<dialog id="emu-cfm" class="emu-cfm" closedby="any" aria-labelledby="emu-cfm-title" aria-describedby="emu-cfm-msg">
+ <form method="dialog" class="cfm-in">
+  <div class="cfm-hd">
+   <div class="cfm-ic" id="emu-cfm-ic"><svg><use href="#emu-i-warn"/></svg></div>
+   <div style="min-width:0;flex:1">
+    <h3 class="cfm-title" id="emu-cfm-title">Confirm</h3>
+    <p class="cfm-msg" id="emu-cfm-msg"></p>
+   </div>
+  </div>
+  <div class="cfm-pills" id="emu-cfm-pills" hidden></div>
+  <div class="cfm-ft">
+   <button type="submit" value="cancel" class="b" autofocus>Cancel</button>
+   <button type="submit" value="ok" class="b pri" id="emu-cfm-ok">Confirm</button>
+  </div>
+ </form>
+</dialog>
 <div id="emu-toasts"></div>`;
     while (wrap.firstChild) emuRoot.appendChild(wrap.firstChild);
     // ---- ported dashboard logic (scoped) ----
@@ -324,6 +394,46 @@
     const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     let insts=[],imgs=[];
     function toast(m,kind){const d=document.createElement('div');d.className='toast '+(kind||'');d.textContent=m;$('toasts').appendChild(d);setTimeout(()=>d.remove(),kind==='bad'?7000:4000)}
+    const cfmDlg=$('cfm');
+    if(cfmDlg&&!('closedBy' in HTMLDialogElement.prototype)){
+      const outside=e=>{const r=cfmDlg.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;};
+      let downOut=false;
+      cfmDlg.addEventListener('pointerdown',e=>{downOut=outside(e);});
+      cfmDlg.addEventListener('pointerup',e=>{if(downOut&&outside(e))cfmDlg.close();});
+    }
+    let cfmLock=Promise.resolve(false);
+    function confirmModal(opts){
+      const o=opts||{};
+      const next=cfmLock.then(()=>new Promise(resolve=>{
+        if(!cfmDlg||typeof cfmDlg.showModal!=='function'){resolve(window.confirm(o.msg||o.title||'Confirm?'));return;}
+        emuRoot.querySelectorAll('details.more[open]').forEach(d=>d.removeAttribute('open'));
+        const tone=o.tone||'warn';
+        const icBox=$('cfm-ic');if(icBox)icBox.className='cfm-ic '+(tone==='dng'?'dng':tone==='warn'?'warn':'');
+        $('cfm-title').textContent=o.title||'Confirm action';
+        $('cfm-msg').textContent=o.msg||'';
+        const pBox=$('cfm-pills');
+        const pills=Array.isArray(o.pills)?o.pills.filter(Boolean):[];
+        pBox.hidden=!pills.length;
+        pBox.innerHTML=pills.map(p=>{
+          const cls=typeof p==='object'&&p.cls?(' '+p.cls):'';
+          const txt=typeof p==='object'?p.text:p;
+          return `<span class="cfm-pill${cls}">${esc(txt)}</span>`;
+        }).join('');
+        const okBtn=$('cfm-ok');
+        okBtn.textContent=o.okText||'Confirm';
+        okBtn.className='b '+(tone==='dng'?'dng-fill':tone==='warn'?'warn-fill':'pri');
+        const onClose=()=>{
+          const ok=cfmDlg.returnValue==='ok';
+          cfmDlg.returnValue='';
+          resolve(ok);
+        };
+        cfmDlg.addEventListener('close',onClose,{once:true});
+        cfmDlg.returnValue='';
+        cfmDlg.showModal();
+      }));
+      cfmLock=next.catch(()=>false);
+      return next;
+    }
     async function api(path,method='GET',body){
       const o={method};if(body!==undefined){o.headers={'Content-Type':'application/json'};o.body=JSON.stringify(body)}
       const r=await fetch('/api/emu/'+path,o);const j=await r.json().catch(()=>({}));
@@ -335,8 +445,9 @@
       emuRoot.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='emu-v-'+b.dataset.v));
       if(b.dataset.v==='apps'){loadApps();loadLib()}if(b.dataset.v==='images')loadImages()});
 
+    let sysDefaults=null;
     async function loadSys(){
-      const s=await api('system');const gb=n=>(n/2**30).toFixed(1),used=s.mem[0]-s.mem[1];
+      const s=await api('system');sysDefaults=s.defaults||null;const gb=n=>(n/2**30).toFixed(1),used=s.mem[0]-s.mem[1];
       $('hostmem').innerHTML=`RAM <b style="color:var(--tx)">${gb(used)}</b> / ${gb(s.mem[0])} GB · ${s.cpus} threads`;
       $('membar').style.width=(used/s.mem[0]*100)+'%';
       $('chips').innerHTML=`<span class="chip ${s.binder?'ok':''}">binder</span>`+Object.entries(s.tools).map(([k,v])=>`<span class="chip ${v?'ok':''}">${k}</span>`).join('')}
@@ -358,22 +469,26 @@
     // cannot overflow the "..." menu (it was rendered stacked and clipped).
     function proxyBar(i){
       const h=holdFor(i.serial), sv=PX.saved&&PX.saved[i.name];
+      const cc=(h&&h.country)||(sv&&sv.country)||'';
+      const geoPill=cc?`<span class="badge b-geo" title="Pinned exit country">${esc(cc)}</span>`:'';
       const txt=h?`${h.kind||'http'} · ${h.host}${h.remote_port?':'+h.remote_port:''} · ${fmtB(h.bytes)}`
-        :sv?`saved · ${sv.kind||'http'} ${sv.host}:${sv.port}`
+        :sv?(sv.host?`saved · ${sv.kind||'http'} ${sv.host}:${sv.port}`:`saved · pool ${sv.poolId}`)
         :'direct — no proxy';
-      return `<div class="proxybar"><span class="dot ${h?'ok':''}"></span><span class="ptxt" title="${esc(txt)}">${esc(txt)}</span><button class="b sm" onclick="EmuDash.openProxy('${esc(i.name)}','${esc(i.serial||'')}')">${h?'Edit':'Set proxy'}</button></div>`;
+      return `<div class="proxybar"><span class="dot ${h?'ok':''}"></span>${geoPill}<span class="ptxt" title="${esc(txt)}">${esc(txt)}</span><button type="button" class="b sm" onclick="EmuDash.openProxy('${esc(i.name)}','${esc(i.serial||'')}')">${h?'Edit':'Set proxy'}</button></div>`;
     }
-    const SEL=new Set();let shotTick=0;
+    const SEL=new Set();let shotTick=0;let lastLayoutKey='';
     const memOf=i=>{const m=i.stats&&i.stats.mem&&i.stats.mem.match(/([\d.]+)\s*(\w+)\s*\/\s*([\d.]+)\s*(\w+)/);if(!m)return null;const mb=(v,u)=>parseFloat(v)*(/G/i.test(u)?1024:/K/i.test(u)?1/1024:1);return{used:mb(m[1],m[2]),cap:mb(m[3],m[4])}};
     const modelOf=i=>{const t=String(i.image||'').replace(/^.*:/,'').replace(/-[0-9a-f]{8}$/,'');return /latest|^\d/.test(t)?'stock':t.toUpperCase()};
+    const netBadge=i=>{if(i.network==='redroid-lan')return '<span class="badge b-lan" title="Isolated redroid-lan (192.168.60.0/24)">LAN</span>';if(i.network==='bridge')return '<span class="badge b-warn" title="Docker default bridge (172.17.0.1 leak) — use Move to LAN in menu">bridge</span>';return ''};
     function card(i){
       const live=i.running&&i.adb,mem=memOf(i),pct=mem?Math.min(100,Math.round(mem.used/mem.cap*100)):0,n=esc(i.name);
       const state=live?'online':(i.running?'adb offline':'stopped');
+      const needsLan=i.network==='bridge'||i.network==='default'||!i.gpu;
       return `<div class="card inst2 ${live?'run':i.running?'wait':'off'}" data-inst="${n}" data-running="${live?1:0}">
        <label class="pick" title="Select"><input type="checkbox" data-sel="${n}" ${SEL.has(i.name)?'checked':''}></label>
        <span class="state ${live?'on':i.running?'wait':''}"><i></i>${state}</span>
        <div class="thumb" ${live?`onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/scrcpy','POST'),'Opening screen')" title="Open screen"`:''}>${live?`<img id="emu-shot-${n}" alt="">`:`<span>${i.running?'connecting…':'powered off'}</span>`}</div>
-       <div class="meta"><b>${n}</b><span class="mdl">${esc(modelOf(i))}</span>${/gapps/.test(i.image)?'<span class="badge g">GApps</span>':''}${i.conflict?'<span class="badge w" title="No serial: this host port is published by another container">No port</span>':''}</div>
+       <div class="meta"><b>${n}</b><span class="mdl">${esc(modelOf(i))}</span>${/gapps/.test(i.image)?'<span class="badge g">GApps</span>':''}${netBadge(i)}${i.conflict?'<span class="badge w" title="No serial: this host port is published by another container">No port</span>':''}</div>
        <div class="sub mono">${i.conflict?esc('port held by '+i.conflict):esc(i.serial||'—')}</div>
        <div class="use" title="${mem?Math.round(mem.used)+' MB of '+Math.round(mem.cap)+' MB':''}"><div class="bar"><i class="${pct>85?'hot':''}" style="width:${pct}%"></i></div><span class="mono">${mem?Math.round(mem.used)+' MB':'—'} · ${i.stats?esc(i.stats.cpu):'—'}</span></div>
        <div class="acts">
@@ -382,6 +497,9 @@
           :`<button class="b sm go" onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/start','POST'),'Starting ${n}')">${ic('play')}Start</button>`}
         <button class="b sm warn" ${live?'':'disabled'} title="Wipe every app's data and turn this instance into a NEW device (model, fingerprint, MAC, serial, IMEI, SIM, ANDROID_ID, GAID)" onclick="EmuDash.reset('${n}')">Reset</button>
         <details class="more"><summary class="b sm ic" title="More">⋯</summary><div class="menu">
+          ${live?`<button onclick="EmuDash.harden('${n}')">Harden + persist boot</button>
+          <button onclick="EmuDash.trustCheck('${n}')">Trust audit</button>`:''}
+          ${needsLan?`<button onclick="EmuDash.recreateLan('${n}')">Upgrade to LAN + GPU</button>`:''}
           ${i.running?`<button onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/connect','POST'),'adb connected')">Reconnect adb</button>
           <button onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/tune','POST'),'Tuned ${n}')">Speed up</button>`:''}
           ${live?`<div class="nav3"><button class="ic" onclick="EmuDash.key('${n}','back')">${ic('back')}</button><button class="ic" onclick="EmuDash.key('${n}','home')">${ic('home')}</button><button class="ic" onclick="EmuDash.key('${n}','recents')">${ic('rec')}</button></div>`:''}
@@ -390,6 +508,8 @@
        </div>
        <div class="acts2">
         ${live?`<button onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/scrcpy','POST'),'Opening screen')">${ic('mon')}Screen</button>`:''}
+        ${live?`<button onclick="EmuDash.harden('${n}')" title="Apply /proc, resetprop, battery, display, wlan0 + Magisk boot-persist">Harden</button>`:''}
+        ${live?`<button onclick="EmuDash.trustCheck('${n}')" title="Inspect GMS/GSF, keystore, sensors, installer & hooks">Trust</button>`:''}
         ${i.running?`<button onclick="EmuDash.act(()=>EmuDash.api('instances/${n}/restart','POST'),'Restarting ${n}')">${ic('re')}Restart</button>`:''}
         <button onclick="EmuDash.logs('${n}')">${ic('log')}Logs</button>
         <button onclick="EmuDash.openSpoof('${n}')">SIM</button>
@@ -409,14 +529,33 @@
       const names=[...SEL];if(!names.length)return toast('Select instances first','bad');
       const map={start:['Start','POST'],stop:['Stop','POST'],restart:['Restart','POST'],reset:['Reset device on','POST'],tune:['Speed up','POST']};
       const path={start:'start',stop:'stop',restart:'restart',reset:'reset',tune:'tune'}[kind];
-      const RESET='\n\nEvery app loses its data (IG, browsers, WARP, GMS/GAID) and the phone becomes NEW: model, fingerprint, build date, MAC, serial, IMEI, SIM, ANDROID_ID. ~2-3 min each.';
-      if((kind==='reset'||kind==='stop'||kind==='restart')&&!confirm(`${map[kind][0]} ${names.length} instance${names.length>1?'s':''}?`+(kind==='reset'?RESET:'')))return;
+      if(kind==='reset'||kind==='stop'||kind==='restart'){
+        const nLabel=`${names.length} instance${names.length>1?'s':''} (${names.slice(0,5).join(', ')}${names.length>5?'…':''})`;
+        const ok=await confirmModal(kind==='reset'
+          ?{title:`Reset ${names.length} device${names.length>1?'s':''}?`,
+            msg:`Wipes every app (IG, browsers, WARP, GMS/GAID) on ${nLabel} and generates fresh device identities.`,
+            pills:[{text:'Wipes app data',cls:'bad'},{text:'New model, IMEI, MAC, SIM'},{text:'~2–3 min each'}],
+            okText:`Reset ${names.length} device${names.length>1?'s':''}`,tone:'warn'}
+          :{title:`${map[kind][0]} ${names.length} instance${names.length>1?'s':''}?`,
+            msg:`Target: ${nLabel}`,
+            pills:[kind==='stop'?'Pauses running containers':'Reboots containers + re-applies props'],
+            okText:`${map[kind][0]} ${names.length}`,tone:kind==='stop'?'dng':'warn'});
+        if(!ok)return;
+      }
       toast(`${map[kind][0]} ${names.length}…`);
       const res=await pool(names,3,n=>api(`instances/${n}/${path}`,'POST',{}));
       const bad=res.filter(r=>!r.ok);
       toast(bad.length?`${res.length-bad.length}/${res.length} done — ${bad[0].e.message}`:`Done: ${names.length} instance${names.length>1?'s':''}`,bad.length?'bad':'ok');
       refresh()}
-    const reset=n=>confirm(`Reset ${n}? Every app loses its data (IG, browsers, WARP, GMS/GAID) and the phone becomes NEW: model, fingerprint, build date, MAC, serial, IMEI, SIM, ANDROID_ID.\n\nTakes ~2-3 min (identity image bake + reboot).`)&&act(async()=>{const r=await api(`instances/${n}/reset`,'POST',{});toast(`${n}: new ${r.model||'device'} — ${r.wiped} app(s) wiped`,'ok')});
+    async function reset(n){
+      const ok=await confirmModal({
+        title:`Reset ${n}?`,
+        msg:'Every app loses its data (IG, browsers, WARP, GMS/GAID) and the device receives a brand new fingerprint, MAC, serial, IMEI, SIM, ANDROID_ID and GAID.',
+        pills:[{text:'Wipes app data',cls:'bad'},{text:'Bakes identity image'},{text:'~2–3 min + reboot'}],
+        okText:'Reset device',tone:'warn'});
+      if(!ok)return;
+      act(async()=>{const r=await api(`instances/${n}/reset`,'POST',{});toast(`${n}: new ${r.model||'device'} — ${r.wiped} app(s) wiped`,'ok')});
+    }
     emuRoot.addEventListener('change',e=>{const t=e.target;
       if(t.dataset&&t.dataset.sel!==undefined){t.checked?SEL.add(t.dataset.sel):SEL.delete(t.dataset.sel);syncSel()}
       else if(t.id==='emu-selall'){SEL.clear();if(t.checked)insts.forEach(i=>SEL.add(i.name));emuRoot.querySelectorAll('[data-sel]').forEach(c=>c.checked=SEL.has(c.dataset.sel));syncSel()}});
@@ -427,8 +566,11 @@
       // Coin Miner instances (Emulator -> Coin Miner) are a separate fleet: the
       // server already excludes them (server/emu/fleet.js), this keeps them out
       // of the IG Creator pane even if a route ever hands one over.
-      try{insts=(await api('instances')||[]).filter(i=>!i.miner&&!/^cm-/.test(i.name||''))}catch(e){return toast(e.message,'bad')}
-      try{PX=await api('proxy')}catch(e){PX={holds:[],pool:[]}}
+      try{
+        const [rawInsts,pxData]=await Promise.all([api('instances'),api('proxy').catch(()=>({holds:[],pool:[],saved:{}}))]);
+        insts=(rawInsts||[]).filter(i=>!i.miner&&!/^cm-/.test(i.name||''));
+        PX=pxData||{holds:[],pool:[],saved:{}};
+      }catch(e){return toast(e.message,'bad')}
       $('c-inst').textContent=insts.length;{const sb=$('stopall');if(sb)sb.disabled=!insts.some(i=>i.running)}
       const run=insts.filter(i=>i.running).length,gp=insts.filter(i=>/gapps/.test(i.image)).length;
       const mem=insts.reduce((a,i)=>{const m=i.stats&&i.stats.mem.split(' / ')[0].match(/([\d.]+)(\w+)/);return m?a+parseFloat(m[1])*(/G/.test(m[2])?1024:/K/.test(m[2])?1/1024:1):a},0);
@@ -437,11 +579,24 @@
        <div class="tile g"><div class="l">${ic('box')}With GApps</div><div class="v">${gp}</div></div>
        <div class="tile w"><div class="l">${ic('mon')}Container RAM</div><div class="v">${(mem/1024).toFixed(1)}<small>GB</small></div></div>`;
       const q=($('q').value||'').toLowerCase();
-      const open=new Set([...emuRoot.querySelectorAll('pre[id^=emu-log-]:not([hidden])')].map(p=>p.id));
-      const keep={};open.forEach(id=>keep[id]=emuRoot.querySelector('#'+id).textContent);
       const shown=insts.filter(i=>!q||i.name.toLowerCase().includes(q)||i.image.toLowerCase().includes(q));
-      $('insts').innerHTML=shown.length?shown.map(card).join(''):`<div class="empty" style="grid-column:1/-1">${ic('phone')}<div><b>No instances yet</b></div><div class="muted">Create your first Android instance to get started.</div><div class="row" style="justify-content:center;margin-top:14px"><button class="b pri" onclick="EmuDash.openCreate()">${ic('plus')}New instance</button></div></div>`;
-      Object.entries(keep).forEach(([id,t])=>{const p=emuRoot.querySelector('#'+id);if(p){p.textContent=t;p.hidden=false}});
+      const layoutKey=JSON.stringify(shown.map(i=>[i.name,i.running,i.adb,i.image,i.port,i.conflict,i.network,i.gpu,(holdFor(i.serial)||{}).host,(holdFor(i.serial)||{}).country,(PX.saved&&PX.saved[i.name]||{}).host,(PX.saved&&PX.saved[i.name]||{}).poolId,(PX.saved&&PX.saved[i.name]||{}).country,i.task&&!i.task.done?i.task.lines[i.task.lines.length-1]:'']));
+      const hasOpenMenu=!!emuRoot.querySelector('details.more[open]');
+      if(layoutKey!==lastLayoutKey&&!hasOpenMenu){
+        lastLayoutKey=layoutKey;
+        const open=new Set([...emuRoot.querySelectorAll('pre[id^=emu-log-]:not([hidden])')].map(p=>p.id));
+        const keep={};open.forEach(id=>keep[id]=emuRoot.querySelector('#'+id).textContent);
+        $('insts').innerHTML=shown.length?shown.map(card).join(''):`<div class="empty" style="grid-column:1/-1">${ic('phone')}<div><b>No instances yet</b></div><div class="muted">Create your first Android instance to get started.</div><div class="row" style="justify-content:center;margin-top:14px"><button class="b pri" onclick="EmuDash.openCreate()">${ic('plus')}New instance</button></div></div>`;
+        Object.entries(keep).forEach(([id,t])=>{const p=emuRoot.querySelector('#'+id);if(p){p.textContent=t;p.hidden=false}});
+      } else {
+        shown.forEach(i=>{
+          const c=emuRoot.querySelector(`[data-inst="${CSS.escape(i.name)}"]`);if(!c)return;
+          const mem2=memOf(i),pct=mem2?Math.min(100,Math.round(mem2.used/mem2.cap*100)):0;
+          const bar=c.querySelector('.use .bar i'),sp=c.querySelector('.use span');
+          if(bar){bar.style.width=pct+'%';bar.classList.toggle('hot',pct>85)}
+          if(sp){sp.textContent=`${mem2?Math.round(mem2.used)+' MB':'—'} · ${i.stats?i.stats.cpu:'—'}`}
+        });
+      }
       const opts=insts.filter(i=>i.running).map(i=>`<option>${esc(i.name)}</option>`).join('');
       const c=$('target').value;$('target').innerHTML=opts;if(c)$('target').value=c;
       syncSel();
@@ -451,7 +606,12 @@
     async function stopAll(){
       const run=insts.filter(i=>i.running);
       if(!run.length)return toast('No running instances','bad');
-      if(!confirm(`Stop ${run.length} running instance${run.length>1?'s':''} (${run.map(i=>i.name).join(', ')})?`))return;
+      const ok=await confirmModal({
+        title:`Stop all ${run.length} running instance${run.length>1?'s':''}?`,
+        msg:`Active containers: ${run.map(i=>i.name).join(', ')}`,
+        pills:[{text:'/data preserved',cls:'ok'},{text:'Detaches active proxies'}],
+        okText:`Stop ${run.length} instance${run.length>1?'s':''}`,tone:'dng'});
+      if(!ok)return;
       const btn=$('stopall');btn.disabled=true;toast(`Stopping ${run.length}…`);
       const res=await Promise.allSettled(run.map(i=>api(`instances/${i.name}/stop`,'POST')));
       const bad=res.filter(r=>r.status==='rejected');
@@ -461,41 +621,144 @@
     let pxName='', pxSerial='';
     const pxEl=k=>{const e=document.getElementById('emu-px_'+k);return e?e.value.trim():''};
     const pxSet=(k,v)=>{const e=document.getElementById('emu-px_'+k);if(e)e.value=(v===undefined||v===null)?'':v};
-    const pxSpec=()=>({kind:pxEl('kind'),host:pxEl('host'),port:pxEl('port'),user:pxEl('user'),pass:pxEl('pass')});
+    const pxCountry=()=>{
+      const sel=pxEl('country');
+      if(sel==='custom')return pxEl('country_custom').replace(/[^a-zA-Z]/g,'').toUpperCase().slice(0,2);
+      return sel.replace(/[^a-zA-Z]/g,'').toUpperCase().slice(0,2);
+    };
+    function setPxCountry(cc){
+      const v=String(cc||'').replace(/[^a-zA-Z]/g,'').toUpperCase().slice(0,2);
+      const sel=document.getElementById('emu-px_country');
+      const wrap=document.getElementById('emu-px_cc_wrap');
+      if(!sel)return;
+      if(!v){sel.value='';if(wrap)wrap.hidden=true;pxSet('country_custom','');return;}
+      const has=[...sel.options].some(o=>o.value===v);
+      if(has){sel.value=v;if(wrap)wrap.hidden=true;pxSet('country_custom','');}
+      else{sel.value='custom';if(wrap)wrap.hidden=false;pxSet('country_custom',v);}
+    }
+    function pxPickCountry(){
+      const sel=document.getElementById('emu-px_country');
+      const wrap=document.getElementById('emu-px_cc_wrap');
+      if(wrap&&sel)wrap.hidden=sel.value!=='custom';
+      if(pxEl('pool'))pxPickPool();
+    }
+    const pxSpec=()=>({kind:pxEl('kind'),host:pxEl('host'),port:pxEl('port'),user:pxEl('user'),pass:pxEl('pass'),country:pxCountry()});
     const pxResult=txt=>{const el=document.getElementById('emu-px_result');if(!el)return;el.hidden=!txt;el.textContent=txt||''};
-    function openProxy(name,serial){
+    function populatePoolSelect(){
+      const sel=document.getElementById('emu-px_pool');if(!sel)return;
+      const poolList=(PX&&PX.pool)||[];
+      let html='<option value="">— manual entry —</option><option value="auto">⚡ Auto (best ready pool proxy)</option>';
+      poolList.forEach(p=>{
+        const mb=(((p.stats||{}).bytes)||0)/1048576;
+        const st=(p.cooldown_left?'COOLING '+Math.ceil(p.cooldown_left/60)+'m':(p.status||'unknown').toUpperCase());
+        const geo=p.country?(' · '+p.country):'';
+        html+=`<option value="${esc(p.id)}">${esc(st)}${esc(geo)} · ${esc(p.host)}:${esc(p.port)} · ${mb.toFixed(1)} MB</option>`;
+      });
+      sel.innerHTML=html;
+    }
+    function pxPickPool(){
+      const pid=pxEl('pool');
+      if(!pid){pxResult('');return;}
+      const cc=pxCountry();
+      const row=(PX.pool||[]).find(p=>p.id===pid);
+      pxSet('host','');pxSet('port','');pxSet('user','');pxSet('pass','');
+      if(row){
+        const exitTxt=cc?`pinned exit ${cc}`:(row.country?`credential geo ${row.country}`:'credential default');
+        pxResult(`Selected pool proxy ${row.id}: ${row.host}:${row.port} (${row.status||'unknown'}, ${exitTxt})\nClick Apply & connect to attach (pool credentials used automatically).`);
+      } else if(pid==='auto'){
+        pxResult(`Auto mode will pick the highest-scoring ready proxy from your pool${cc?` pinned to ${cc}`:''}.`);
+      }
+    }
+    function pxParsePaste(raw){
+      const s=String(raw||'').trim();if(!s)return;
+      let kind='http',rest=s;
+      const sch=rest.match(/^(https?|socks5h?):\/\/(.+)$/i);
+      if(sch){kind=/^socks5/i.test(sch[1])?'socks5':'http';rest=sch[2];}
+      const syncGeo=u=>{const m=String(u||'').match(/-(?:country|region)-([A-Za-z]{2})\b/i);if(m&&!pxCountry())setPxCountry(m[1]);};
+      if(rest.includes('@')){
+        const [cred,hp]=rest.split('@',2);const [u,p]=cred.split(':',2);const [h,pt]=hp.split(':',2);
+        if(h&&pt){pxSet('kind',kind);pxSet('host',h);pxSet('port',pt);pxSet('user',u||'');pxSet('pass',p||'');pxSet('pool','');syncGeo(u);return;}
+      }
+      const parts=rest.split(':');
+      if(parts.length>=2&&/^\d+$/.test(parts[1])){
+        pxSet('kind',kind);pxSet('host',parts[0]);pxSet('port',parts[1]);
+        pxSet('user',parts[2]||'');pxSet('pass',parts.slice(3).join(':')||'');pxSet('pool','');syncGeo(parts[2]||'');
+      }
+    }
+    function populateProxyCountries(){
+      const sel=document.getElementById('emu-px_country');if(!sel)return;
+      const list=spoofPresets&&spoofPresets.countries;
+      if(!Array.isArray(list)||!list.length)return;
+      const prev=sel.value;
+      sel.innerHTML='<option value="">Default (as in credential)</option>'
+        +list.map(c=>`<option value="${esc(String(c.iso||'').toUpperCase())}">${esc(c.name)} (${esc(String(c.iso||'').toUpperCase())})</option>`).join('')
+        +'<option value="custom">Custom ISO…</option>';
+      if(prev)sel.value=prev;
+    }
+    async function openProxy(name,serial){
       pxName=name;pxSerial=serial||'';
       document.getElementById('emu-px_title').textContent='Proxy · '+name;
-      pxResult('');
+      pxResult('');pxSet('paste','');
+      if(!(spoofPresets&&spoofPresets.countries&&spoofPresets.countries.length)){
+        try{Object.assign(spoofPresets,await api('spoof/presets'))}catch{}
+      }
+      populatePoolSelect();
+      populateProxyCountries();
       const sv=PX.saved&&PX.saved[name];
       const h=serial?holdFor(serial):null;
-      if(sv){pxSet('kind',sv.kind||'http');pxSet('host',sv.host);pxSet('port',sv.port);pxSet('user',sv.user);pxSet('pass',sv.pass||'')}
-      else if(h){pxSet('kind',h.kind||'http');pxSet('host',h.host);pxSet('port',h.remote_port||'');pxSet('user','');pxSet('pass','')}
-      else {pxSet('kind','http');pxSet('host','');pxSet('port','8080');pxSet('user','');pxSet('pass','')}
-      const badge=h?'<span class="badge on"><span class="live"></span>connected</span> egress is live through this proxy.'
-        :sv?'<span class="badge">saved</span> click Apply &amp; connect to attach it to the emulator.'
+      const cc=(h&&h.country)||(sv&&sv.country)||'';
+      setPxCountry(cc);
+      if(sv&&sv.poolId){pxSet('pool',sv.poolId);pxPickPool();}
+      else if(sv){pxSet('pool','');pxSet('kind',sv.kind||'http');pxSet('host',sv.host);pxSet('port',sv.port);pxSet('user',sv.user);pxSet('pass',sv.pass||'')}
+      else if(h){pxSet('pool','');pxSet('kind',h.kind||'http');pxSet('host',h.host);pxSet('port',h.remote_port||'');pxSet('user','');pxSet('pass','')}
+      else {pxSet('pool','');pxSet('kind','http');pxSet('host','');pxSet('port','8080');pxSet('user','');pxSet('pass','')}
+      const ccNote=cc?` <span class="badge b-geo">${esc(cc)}</span>`:'';
+      const badge=h?`<span class="badge on"><span class="live"></span>connected</span>${ccNote} egress is live through this proxy.`
+        :sv?`<span class="badge">saved</span>${ccNote} click Apply &amp; connect to attach it to the emulator.`
         :'No proxy — the device currently uses this computer\'s IP.';
       document.getElementById('emu-px_note').innerHTML=badge;
       document.getElementById('emu-proxyModal').classList.add('on');
     }
     const closeProxy=()=>document.getElementById('emu-proxyModal').classList.remove('on');
     const pxTest=async()=>{
-      const spec=pxSpec(); if(!spec.host){toast('Host is required','bad');return}
-      pxResult('testing…');
-      try{const r=await api('proxy/test','POST',{proxy:spec});
-        pxResult(r.ok?('exit IP  '+r.ip+'\n'+r.kind+' · '+r.ms+' ms'):('failed: '+(r.error||r.status||'no route')));
-        toast(r.ok?'Proxy works — exit '+r.ip:'Proxy failed',r.ok?'ok':'bad');
+      const pid=pxEl('pool');
+      const country=pxCountry();
+      const spec=pxSpec();
+      if(!pid&&!spec.host){toast('Select a pool proxy or enter a host','bad');return}
+      pxResult(`testing${country?(' ('+country+' exit)'):''}…`);
+      try{
+        const payload=pid?{proxyId:pid,country}:{proxy:spec,country};
+        const r=await api('proxy/test','POST',payload);
+        const geo=[r.country,r.city].filter(Boolean).join(' · ');
+        pxResult(r.ok?(`exit IP  ${r.ip}${geo?' ('+geo+')':''}\n${r.kind}${r.requested_country?' · pinned '+r.requested_country:''} · ${r.ms} ms`):('failed: '+(r.error||r.status||'no route')));
+        toast(r.ok?`Proxy works — ${r.ip}${r.country?' ('+r.country+')':''}`:'Proxy failed',r.ok?'ok':'bad');
       }catch(e){pxResult('failed: '+e.message);toast(e.message,'bad')}
     };
     const pxSaved=()=>{const sv=PX.saved&&PX.saved[pxName];if(!sv){toast('No saved proxy for this instance','bad');return}
-      pxSet('kind',sv.kind||'http');pxSet('host',sv.host);pxSet('port',sv.port);pxSet('user',sv.user);pxSet('pass',sv.pass||'');toast('Loaded saved proxy','ok')};
+      setPxCountry(sv.country||'');
+      if(sv.poolId){pxSet('pool',sv.poolId);pxPickPool();}
+      else{pxSet('pool','');pxSet('kind',sv.kind||'http');pxSet('host',sv.host);pxSet('port',sv.port);pxSet('user',sv.user);pxSet('pass',sv.pass||'');}
+      toast('Loaded saved proxy','ok')};
     const pxApply=async()=>{
-      const spec=pxSpec(); if(!spec.host){toast('Host is required','bad');return}
+      const pid=pxEl('pool');
+      const country=pxCountry();
+      const spec=pxSpec();
+      const syncCountry=!!(document.getElementById('emu-px_sync_country')||{}).checked;
+      if(!pid&&!spec.host){toast('Select a pool proxy or enter Host','bad');return}
       try{
-        const r=await api('proxy/connect','POST',{serial:pxSerial,name:pxName,proxy:spec});
-        if(r.error||r.connected===false)throw new Error(r.error||'proxy not connected');
-        pxResult('connected\nrelay :'+r.port+' → '+r.host+':'+(r.remote_port||spec.port)+'\n'+r.kind);
-        toast('Proxy attached: '+(r.kind||'http')+' '+r.host,'ok');
+        const payload=pid?{serial:pxSerial,name:pxName,proxyId:pid,country,syncCountry}:{serial:pxSerial,name:pxName,proxy:spec,country,syncCountry};
+        const r=await api('proxy/connect','POST',payload);
+        if(r.error||(r.connected===false&&!r.saved))throw new Error(r.error||'proxy not connected');
+        if(r.saved&&!r.connected){
+          pxResult((r.note||'Saved for next start.')+(r.country?`\nexit ${r.country}`:''));
+          toast('Proxy saved (auto-attaches on start)','ok');
+          await refresh();
+          return;
+        }
+        const cTag=r.country?` · exit ${r.country}`:'';
+        const syncTag=r.countrySynced?` · SIM/tz -> ${r.countrySynced.toUpperCase()}`:'';
+        pxResult('connected'+cTag+syncTag+'\nrelay :'+r.port+' → '+r.host+':'+(r.remote_port||spec.port||'')+'\n'+(r.kind||'http'));
+        toast('Proxy attached: '+(r.kind||'http')+' '+r.host+cTag,'ok');
         await refresh();
       }catch(e){pxResult('failed: '+e.message);toast(e.message,'bad')}
     };
@@ -504,16 +767,66 @@
       catch(e){toast(e.message,'bad')}
     };
     const key=(n,k)=>act(()=>api(`instances/${n}/input`,'POST',{key:k}));
-    const del=(n,d)=>confirm(`Remove ${n}${d?' AND delete its data':''}?`)&&act(()=>api(`instances/${n}?data=${d}`,'DELETE'),'Removed');
+    async function del(n,d){
+      const ok=await confirmModal(d
+        ?{title:`Delete ${n} and its data?`,
+          msg:`Removes container ${n} AND permanently erases its /data volume, apps, accounts, and sessions.`,
+          pills:[{text:'Permanent data loss',cls:'bad'},{text:'Removes container'}],
+          okText:'Remove + delete data',tone:'dng'}
+        :{title:`Remove container ${n}?`,
+          msg:`Removes container ${n}. Its /data folder on disk is kept so a new instance can reuse it.`,
+          pills:[{text:'/data kept on disk',cls:'ok'},{text:'Removes container'}],
+          okText:'Remove container',tone:'dng'});
+      if(!ok)return;
+      act(()=>api(`instances/${n}?data=${d}`,'DELETE'),'Removed');
+    }
     async function logs(n){const el=$('log-'+n);if(!el.hidden){el.hidden=true;return}try{el.textContent=(await api(`instances/${n}/logs`)).log||'(empty)';el.hidden=false}catch(e){toast(e.message,'bad')}}
+    async function harden(n){
+      const el=$('log-'+n);toast(`Hardening ${n}…`);
+      try{const r=await api(`instances/${n}/realism`,'POST',{});if(el){el.hidden=false;el.textContent='HARDEN:\n'+JSON.stringify(r.applied||r,null,2)}toast(`${n} hardened + boot-persisted`,'ok')}catch(e){toast(e.message,'bad')}
+    }
+    async function trustCheck(n){
+      const el=$('log-'+n);if(el){el.hidden=false;el.textContent='Running trust audit…';}
+      try{const r=await api(`instances/${n}/trust`);if(el)el.textContent='TRUST:\n'+JSON.stringify({verdict:r.verdict,blockers:r.blockers,gsf_id:r.gsf_id,licensing:r.licensing,hooks:(r.hooks||{}).hooks},null,2);
+        const blk=(r.blockers||[]).length;toast(blk?`${n}: ${blk} trust blocker(s)`:`${n}: trust OK`,blk?'bad':'ok')}catch(e){if(el)el.textContent='Error: '+e.message;toast(e.message,'bad')}
+    }
+    async function recreateLan(n){
+      const ok=await confirmModal({
+        title:`Upgrade ${n} to redroid-lan + GPU?`,
+        msg:`Recreates ${n} onto isolated redroid-lan (192.168.60.0/24) with host /dev/dri GPU passthrough.`,
+        pills:[{text:'/data preserved',cls:'ok'},{text:'Removes 172.17.0.1 bridge tell'},{text:'~15s reboot'}],
+        okText:'Upgrade LAN + GPU',tone:'warn'});
+      if(!ok)return;
+      toast(`Upgrading ${n}…`);
+      try{const r=await api(`instances/${n}/recreate`,'POST',{bake:true,start:true});toast(r.note||`${n} upgraded`,'ok');await refresh()}catch(e){toast(e.message,'bad')}
+    }
 
     let spoofPresets={presets:[],devices:[],defaults:null};
+    function syncCreateDevice(){
+      const dev=(spoofPresets.devices||[]).find(d=>d.id===$('n_device').value);
+      if(!dev)return;
+      if(dev.width)$('n_w').value=dev.width;
+      if(dev.height)$('n_h').value=dev.height;
+      if(dev.dpi)$('n_dpi').value=dev.dpi;
+      if(dev.fps)$('n_fps').value=Math.max(60,dev.fps);
+    }
+    $('n_device').onchange=syncCreateDevice;
     async function loadSpoofMeta(){
       try{spoofPresets=await api('spoof/presets')}catch{return}
       $('n_preset').innerHTML=spoofPresets.presets.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
       $('n_device').innerHTML=spoofPresets.devices.map(d=>`<option value="${esc(d.id)}">${esc(d.label)}</option>`).join('');
+      syncCreateDevice();
     }
-    function openCreate(){loadImages();loadLib();loadSpoofMeta();$('modal').classList.add('on');$('n_name').focus()}
+    function nextFreeName(){
+      const used=new Set(insts.map(i=>i.name));
+      for(let k=1;k<100;k++){const c='ig'+k;if(!used.has(c))return c;}
+      return 'ig1';
+    }
+    function openCreate(){
+      if(!$('n_name').value.trim())$('n_name').value=nextFreeName();
+      if(sysDefaults){$('n_mem').value=sysDefaults.memMb||4096;$('n_cpu').value=sysDefaults.cpus||4;}
+      loadImages();loadLib();loadSpoofMeta();$('modal').classList.add('on');$('n_name').focus();
+    }
     function closeCreate(){$('modal').classList.remove('on')}
     async function createInst(){
       const b=$('createbtn');b.disabled=true;
@@ -600,7 +913,14 @@
     async function installLib(i,all){
       const f=lib[i];const targets=all?insts.filter(x=>x.running&&x.adb).map(x=>x.name):[$('target').value];
       if(!targets[0])return toast('Start an instance first','bad');
-      if(f.compatible===false&&!confirm('This build is ARM-only and will likely crash on x86. Install anyway?'))return;
+      if(f.compatible===false){
+        const ok=await confirmModal({
+          title:'ARM-only APK build',
+          msg:`${f.app||f.name} is compiled for ARM and will likely crash on this x86_64 emulator unless ARM translation is enabled.`,
+          pills:[{text:'Compatibility warning',cls:'bad'},{text:`Target: ${targets.join(', ')}`}],
+          okText:'Install anyway',tone:'warn'});
+        if(!ok)return;
+      }
       for(const t of targets){toast(`Installing ${f.app||f.name} on ${t}…`);
         try{const r=await api(`instances/${t}/install`,'POST',{path:f.path});toast(`${t}: ${r.out||'installed'}`,'ok')}catch(e){toast(`${t}: ${e.message}`,'bad')}}
       loadApps()}
@@ -609,6 +929,73 @@
     const installAllRunning=()=>{const i=lib.findIndex(f=>/instagram/i.test(f.app||f.name)&&f.compatible!==false);if(i<0)return toast('Pick a file with its Install button','bad');installLib(i,true)};
     let spName=null;
     function closeSpoof(){$('spoofModal').classList.remove('on')}
+    function luhnCompleteJS(body){
+      let sum=0,full=body.length+1;
+      for(let i=0;i<body.length;i++){let d=+body[i];if((full-i)%2===0){d*=2;if(d>9)d-=9;}sum+=d;}
+      return String((10-(sum%10))%10);
+    }
+    const randDigitsJS=n=>Array.from({length:n},()=>Math.floor(Math.random()*10)).join('');
+    const randHexJS=n=>Array.from({length:n},()=>'0123456789abcdef'[Math.floor(Math.random()*16)]).join('');
+    function serialForBrandJS(brand){
+      const b=String(brand||'').toLowerCase();
+      if(b==='samsung')return 'R5C'+randDigitsJS(9);
+      if(['xiaomi','redmi','poco','oneplus'].includes(b))return randHexJS(8);
+      const alpha='0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+      return Array.from({length:14},()=>alpha[Math.floor(Math.random()*alpha.length)]).join('');
+    }
+    function syncSpoofDropdowns(p){
+      const sim=(p&&p.sim)||{},bld=(p&&p.build)||{};
+      const cSel=document.getElementById('emu-sp_country');
+      if(cSel&&sim.iso){const iso=String(sim.iso).toLowerCase();if([...cSel.options].some(o=>o.value===iso))cSel.value=iso;}
+      const pSel=$('sp_preset');
+      if(pSel){
+        const hit=(spoofPresets.presets||[]).find(x=>x.mcc===sim.mcc&&x.mnc===sim.mnc)||(spoofPresets.presets||[]).find(x=>x.iso===String(sim.iso||'').toLowerCase());
+        if(hit)pSel.value=hit.id;
+      }
+      const dSel=$('sp_device');
+      if(dSel){
+        const hit=(spoofPresets.devices||[]).find(x=>(bld.fingerprint&&x.fingerprint===bld.fingerprint)||x.model===bld.model);
+        if(hit)dSel.value=hit.id;
+      }
+    }
+    function updateImsiPreview(){
+      $('sp_imsi').value=$('sp_mcc').value.trim()+$('sp_mnc').value.trim()+$('sp_msin').value.trim();
+    }
+    function applyCountryToModal(isoOrCountry,presetOverride){
+      const countries=spoofPresets.countries||[];
+      const iso=String((presetOverride&&presetOverride.iso)||isoOrCountry||'').toLowerCase();
+      const c=countries.find(x=>x.iso===iso)||countries[0];
+      const p=presetOverride||(c&&c.carriers&&c.carriers[0])||(spoofPresets.presets||[]).find(x=>x.iso===iso);
+      if(!p)return;
+      const prevIso=$('sp_iso').value.trim().toLowerCase();
+      const prevMnc=$('sp_mnc').value.trim();
+      const msinLen=Math.max(8,Math.min(10,15-String(p.mcc).length-String(p.mnc).length));
+      let msin=$('sp_msin').value.trim().replace(/\D/g,'');
+      if(prevIso!==p.iso||prevMnc!==String(p.mnc)||msin.length!==msinLen)msin=randDigitsJS(msinLen);
+      const iin=String((p.iin||(c&&c.iccidPrefix)||'89')).replace(/\D/g,'').slice(0,10)||'89';
+      let iccid=$('sp_iccid').value.trim();
+      if(prevIso!==p.iso||prevMnc!==String(p.mnc)||!iccid.startsWith(iin)){
+        const body=iin+randDigitsJS(Math.max(1,18-iin.length));
+        iccid=body+luhnCompleteJS(body);
+      }
+      let phone=$('sp_phone').value.trim();
+      const dial=(c&&c.dialCode)||(p.dialCode)||'+1';
+      if(prevIso!==p.iso||!phone.startsWith(dial)){
+        const pfxs=(c&&c.phonePrefixes)||[];
+        const pfx=pfxs.length?pfxs[Math.floor(Math.random()*pfxs.length)]:'';
+        const plen=(c&&c.phoneLen)||10;
+        phone=dial+pfx+randDigitsJS(Math.max(4,plen-pfx.length));
+      }
+      $('sp_mcc').value=p.mcc;$('sp_mnc').value=p.mnc;$('sp_iso').value=p.iso;
+      $('sp_op').value=p.operator;$('sp_net').value=p.network;
+      $('sp_msin').value=msin;$('sp_imsi').value=p.mcc+p.mnc+msin;
+      $('sp_iccid').value=iccid;$('sp_phone').value=phone;
+      $('sp_tz').value=(c&&c.timezone)||p.timezone||$('sp_tz').value;
+      $('sp_locale').value=(c&&c.locale)||p.locale||$('sp_locale').value;
+      if(c&&c.smsExample&&$('sp_smsfrom'))$('sp_smsfrom').placeholder=c.smsExample;
+      const cSel=document.getElementById('emu-sp_country');if(cSel&&p.iso)cSel.value=p.iso;
+      const pSel=$('sp_preset');if(pSel&&p.id)pSel.value=p.id;
+    }
     function fillSpoof(p){
       $('sp_mcc').value=p.sim.mcc||'';$('sp_mnc').value=p.sim.mnc||'';$('sp_iso').value=p.sim.iso||'';
       $('sp_op').value=p.sim.operator||'';$('sp_net').value=p.sim.network||'';
@@ -619,6 +1006,9 @@
       $('sp_model').value=p.build.model||'';$('sp_fp').value=p.build.fingerprint||'';
       $('sp_tz').value=p.locale.timezone||'';$('sp_locale').value=p.locale.locale||'';
       $('sp_host').value=p.net.hostname||'';$('sp_bt').value=p.net.btName||'';$('sp_dev').value=p.net.deviceName||'';
+      const c=(spoofPresets.countries||[]).find(x=>x.iso===String(p.sim.iso||'').toLowerCase());
+      if(c&&c.smsExample&&$('sp_smsfrom'))$('sp_smsfrom').placeholder=c.smsExample;
+      syncSpoofDropdowns(p);
     }
     function readSpoof(){
       return {sim:{mcc:$('sp_mcc').value.trim(),mnc:$('sp_mnc').value.trim(),iso:$('sp_iso').value.trim().toLowerCase(),operator:$('sp_op').value.trim(),network:$('sp_net').value.trim(),msin:$('sp_msin').value.trim(),iccid:$('sp_iccid').value.trim(),phone:$('sp_phone').value.trim()},
@@ -628,6 +1018,11 @@
     }
     async function openSpoof(name){
       spName=name;$('sp_title').textContent='SIM / Device · '+name;
+      if(!(spoofPresets&&spoofPresets.countries&&spoofPresets.countries.length)){
+        try{Object.assign(spoofPresets,await api('spoof/presets'))}catch{}
+      }
+      const cSel=document.getElementById('emu-sp_country');
+      if(cSel)cSel.innerHTML=(spoofPresets.countries||[]).map(c=>`<option value="${esc(c.iso)}">${esc(c.iso.toUpperCase())} · ${esc(c.name)}</option>`).join('');
       $('sp_preset').innerHTML=(spoofPresets.presets||[]).map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
       $('sp_device').innerHTML=(spoofPresets.devices||[]).map(d=>`<option value="${esc(d.id)}">${esc(d.label)}</option>`).join('');
       $('spoofModal').classList.add('on');$('sp_log').hidden=true;
@@ -641,10 +1036,15 @@
         $('sp_note').innerHTML=html;
       }catch(e){toast(e.message,'bad')}
     }
-    $('sp_preset').onchange=()=>{const p=(spoofPresets.presets||[]).find(x=>x.id===$('sp_preset').value);if(!p)return;
-      $('sp_mcc').value=p.mcc;$('sp_mnc').value=p.mnc;$('sp_iso').value=p.iso;$('sp_op').value=p.operator;$('sp_net').value=p.network};
+    if(document.getElementById('emu-sp_country'))document.getElementById('emu-sp_country').onchange=e=>applyCountryToModal(e.target.value);
+    $('sp_preset').onchange=()=>{const p=(spoofPresets.presets||[]).find(x=>x.id===$('sp_preset').value);if(p)applyCountryToModal(p.iso,p)};
     $('sp_device').onchange=()=>{const d=(spoofPresets.devices||[]).find(x=>x.id===$('sp_device').value);if(!d)return;
-      $('sp_model').value=d.model;$('sp_fp').value=d.fingerprint};
+      const oldBrand=($('sp_fp').value.split('/')[0]||'').toLowerCase();
+      const newBrand=(d.brand||d.fingerprint.split('/')[0]||'').toLowerCase();
+      $('sp_model').value=d.model;$('sp_fp').value=d.fingerprint;
+      $('sp_bt').value=d.model;$('sp_dev').value=d.model;
+      if(oldBrand!==newBrand||!$('sp_serial').value.trim())$('sp_serial').value=serialForBrandJS(newBrand)};
+    ['sp_mcc','sp_mnc','sp_msin'].forEach(k=>{if($(k))$(k).oninput=updateImsiPreview});
     async function applySpoof(){
       const b=$('sp_apply');b.disabled=true;
       try{const r=await api(`instances/${spName}/spoof`,'POST',{profile:readSpoof()});
@@ -655,8 +1055,13 @@
         $('sp_log').hidden=false;$('sp_log').textContent=(r.log||[]).join('\n');
         toast('IDs randomized','ok')}catch(e){toast(e.message,'bad')}}
     async function recreateSpoof(){
-      if(!confirm('Recreate '+spName+' with new BOOT props? /data is kept, ~15s reboot.'))return;
       const bakeOn=!!(document.getElementById('emu-sp_bake')||{}).checked;
+      const ok=await confirmModal({
+        title:`Recreate ${spName}?`,
+        msg:`Rebuilds container ${spName} with the updated BOOT props (IMEI, serial, build fingerprint, model).`,
+        pills:[{text:'/data preserved',cls:'ok'},bakeOn?'Bakes identity image (~1 min)':'Fast recreate (~15s)'],
+        okText:'Recreate',tone:'warn'});
+      if(!ok)return;
       try{toast(bakeOn?'Baking identity image (≈1 min) then recreating…':'Recreating…');
         const r=await api(`instances/${spName}/spoof-recreate`,'POST',{profile:readSpoof(),bake:bakeOn});
         toast(r.note||'Recreated','ok');closeSpoof();await refresh()}catch(e){toast(e.message,'bad')}}
@@ -692,10 +1097,9 @@
     async function simCall(){
       try{await api(`instances/${spName}/call`,'POST',{from:$('sp_smsfrom').value||'+15551234567'});
         toast('Call simulated (RINGING→IDLE)','ok')}catch(e){toast(e.message,'bad')}}
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSpoof()});
     let lbName=null;
     function closeLab(){$('labModal').classList.remove('on')}
-    function openLab(name){lbName=name;$('lab_title').textContent='Device Lab · '+name;$('labModal').classList.add('on');$('lb_caps').hidden=true;$('lb_log').hidden=true;loadCaps()}
+    function openLab(name){lbName=name;$('lb_title').textContent='Device Lab · '+name;$('labModal').classList.add('on');$('lb_caps').hidden=true;$('lb_log').hidden=true;loadCaps();if(!$('lb_mem').value)resDefaults().catch(()=>{})}
     async function loadCaps(){try{const c=await api(`instances/${lbName}/caps`);$('lb_caps').hidden=false;$('lb_caps').textContent=JSON.stringify(c,null,1).slice(0,3000)}catch(e){toast(e.message,'bad')}}
     async function setBat(ch){const v=$('lb_bat').value;try{await api(`instances/${lbName}/battery`,'POST',v===''?{charging:!!ch}:{level:+v,charging:!!ch});toast('Battery set','ok')}catch(e){toast(e.message,'bad')}}
     async function resetBat(){try{await api(`instances/${lbName}/battery`,'POST',{reset:true});toast('Battery reset','ok')}catch(e){toast(e.message,'bad')}}
@@ -720,8 +1124,8 @@
       const bad=(r.results||[]).filter(x=>!x.ok);
       toast(`Resources → ${r.applied}/${r.total} ${r.note||''}${bad.length?` · failed: ${bad.map(b=>b.name).join(',')}`:''}`,bad.length?'bad':'ok')}catch(e){toast(e.message,'bad')}}
     async function resDefaults(){try{const r=await api('resources');
-      if($('emu-lb_mem'))$('emu-lb_mem').value=r.defaults.memMb;if($('emu-lb_cpu'))$('emu-lb_cpu').value=r.defaults.cpus;
-      const n=$('emu-lb_res');if(n)n.textContent=`host ${r.host.memMb} MB / ${r.host.cpus} threads${r.host.dri?' · GPU /dev/dri':' · no /dev/dri (software GL)'} → recommended ${r.defaults.memMb} MB / ${r.defaults.cpus} cpu`;
+      if($('lb_mem'))$('lb_mem').value=r.defaults.memMb;if($('lb_cpu'))$('lb_cpu').value=r.defaults.cpus;
+      const n=$('lb_res');if(n)n.textContent=`host ${r.host.memMb} MB / ${r.host.cpus} threads${r.host.dri?' · GPU /dev/dri':' · no /dev/dri (software GL)'} → recommended ${r.defaults.memMb} MB / ${r.defaults.cpus} cpu`;
       toast('Recommended limits filled','ok')}catch(e){toast(e.message,'bad')}}
     async function huSeed(){try{const r=await api(`instances/${lbName}/humanize`,'POST',{contacts:+$('lb_huc').value,calls:+$('lb_hul').value,photos:+$('lb_hup').value});
       $('lb_log').hidden=false;$('lb_log').textContent=(r.log||[]).join('\n').slice(0,2000)+'\ncounts: '+JSON.stringify(r.counts||{});
@@ -729,12 +1133,20 @@
     async function recStart(){try{await api(`instances/${lbName}/screenrecord?sub=start`,'POST',{limit:120});$('lb_rec').textContent='recording…';toast('Recording','ok')}catch(e){toast(e.message,'bad')}}
     async function recStop(){try{const r=await api(`instances/${lbName}/screenrecord?sub=stop`,'POST',{});$('lb_rec').textContent='';
       const a=document.createElement('a');a.href=`/api/emu/instances/${lbName}/screenrecord?sub=file&file=${encodeURIComponent(r.file)}`;a.download=r.file;a.click();toast('Saved '+r.file,'ok')}catch(e){toast(e.message,'bad')}}
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')closeLab()});
+    [[$('modal'),closeCreate],[$('spoofModal'),closeSpoof],[$('proxyModal'),closeProxy],[$('labModal'),closeLab]].forEach(([m,fn])=>{if(m)m.addEventListener('click',e=>{if(e.target===m)fn()})});
+    ['px_host','px_port','px_user','px_pass'].forEach(k=>{const el=document.getElementById('emu-'+k);if(el)el.addEventListener('input',()=>pxSet('pool',''));});
+    const closeMenus=except=>emuRoot.querySelectorAll('details.more[open]').forEach(d=>{if(d!==except)d.removeAttribute('open');});
+    document.addEventListener('pointerdown',e=>{const hit=e.target.closest&&e.target.closest('details.more');closeMenus(hit);});
+    emuRoot.addEventListener('toggle',e=>{const d=e.target;if(d&&d.matches&&d.matches('details.more')&&d.open)closeMenus(d);},true);
+    emuRoot.addEventListener('click',e=>{const btn=e.target.closest&&e.target.closest('details.more .menu > button');if(btn)closeMenus();});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenus();closeCreate();closeSpoof();closeProxy();closeLab()}});
     {const q=$('q');if(q){let typed=false;q.addEventListener('keydown',()=>{typed=true});q.addEventListener('paste',()=>{typed=true});
-      // Chrome can autofill a saved value (e.g. a phone number) here and hide every card: wipe anything the user did not type.
-      [0,300,1000,2500,5000].forEach(ms=>setTimeout(()=>{if(!typed&&q.value){q.value='';refresh()}},ms))}}loadSys();loadImages();loadLib();loadSpoofMeta();refresh().then(loadApps);
-    setInterval(function(){if(emuVisible())refresh();},10000);window.addEventListener('hashchange',function(){setTimeout(function(){if(emuVisible()){refresh();loadSys();}},50)});setTimeout(function(){if(emuVisible()){refresh();loadSys();}},800);setInterval(function(){if(emuVisible())loadSys();},30000);
-    var EmuDash={reset:reset,bulk:bulk,proxyOff:proxyOff,pxSpec:pxSpec,pxSaved:pxSaved,pxTest:pxTest,pxApply:pxApply,openProxy:openProxy,closeProxy:closeProxy,stopAll:stopAll,appAct:appAct,openLab:openLab,openSpoof:openSpoof,installLib:installLib,act:act,key:key,del:del,logs:logs,api:api,applySpoof:applySpoof,build:build,closeCreate:closeCreate,closeLab:closeLab,closeSpoof:closeSpoof,createInst:createInst,devT:devT,huSeed:huSeed,installAllRunning:installAllRunning,installPath:installPath,loadApps:loadApps,loadCaps:loadCaps,loadLib:loadLib,netT:netT,openCreate:openCreate,quickIG:quickIG,randomizeSpoof:randomizeSpoof,recStart:recStart,recStop:recStop,recreateSpoof:recreateSpoof,refresh:refresh,resetBat:resetBat,resetDisp:resetDisp,sendSMS:sendSMS,setBat:setBat,setDisp:setDisp,setLoc:setLoc,setRes:setRes,setResAll:setResAll,resDefaults:resDefaults,setRoot:setRoot,simCall:simCall,startRoute:startRoute,stopRoute:stopRoute,verifySpoof:verifySpoof};window.EmuDash=EmuDash;
+      [0,300,1000,2500,5000].forEach(ms=>setTimeout(()=>{if(!typed&&q.value){q.value='';refresh()}},ms))}}
+    let emuLoaded=false;
+    function ensureBoot(){if(!emuVisible())return;if(!emuLoaded){emuLoaded=true;loadSys();loadImages();loadLib();loadSpoofMeta();}refresh();loadSys();}
+    setTimeout(ensureBoot,120);
+    setInterval(function(){if(emuVisible())refresh();},10000);window.addEventListener('hashchange',function(){setTimeout(ensureBoot,50)});setInterval(function(){if(emuVisible())loadSys();},30000);
+    var EmuDash={reset:reset,bulk:bulk,proxyOff:proxyOff,pxSpec:pxSpec,pxSaved:pxSaved,pxTest:pxTest,pxApply:pxApply,pxPickPool:pxPickPool,pxPickCountry:pxPickCountry,pxParsePaste:pxParsePaste,openProxy:openProxy,closeProxy:closeProxy,stopAll:stopAll,appAct:appAct,openLab:openLab,openSpoof:openSpoof,installLib:installLib,act:act,key:key,del:del,logs:logs,harden:harden,trustCheck:trustCheck,recreateLan:recreateLan,api:api,applySpoof:applySpoof,build:build,closeCreate:closeCreate,closeLab:closeLab,closeSpoof:closeSpoof,createInst:createInst,devT:devT,huSeed:huSeed,installAllRunning:installAllRunning,installPath:installPath,loadApps:loadApps,loadCaps:loadCaps,loadLib:loadLib,netT:netT,openCreate:openCreate,quickIG:quickIG,randomizeSpoof:randomizeSpoof,recStart:recStart,recStop:recStop,recreateSpoof:recreateSpoof,refresh:refresh,resetBat:resetBat,resetDisp:resetDisp,sendSMS:sendSMS,setBat:setBat,setDisp:setDisp,setLoc:setLoc,setRes:setRes,setResAll:setResAll,resDefaults:resDefaults,setRoot:setRoot,simCall:simCall,startRoute:startRoute,stopRoute:stopRoute,verifySpoof:verifySpoof};window.EmuDash=EmuDash;
   }
   function boot() {
     if (!document.getElementById('emu-root')) return;

@@ -30,3 +30,18 @@ Architecture, invariants and gotchas live in `AGENTS.md` (already loaded). This 
 - User/runtime data: `data/`, `store.db`, `data.db`, `accounts.txt*`, `cookies/`, `profiles/`, `telegram_profiles/`, `backups/`, `logs/`, `screens/`, `selfies/`, `license_data/`
 - `public/js/tailwind.js` (vendored), `extensions/Captcha/*` (minified bundle)
 - Secrets: `.env`, `*.pem`, `worker/license/.signing_key.pem`
+
+## Fast Browser MCP & Emulator Guide
+When automating a browser (Browser MCP / Chrome DevTools / Playwright) or Android emulator (`adb` / Redroid), avoid slow one-action-per-turn screenshot loops:
+
+### Browser / Browser MCP (Chrome DevTools)
+1. **Use DOM/snapshot, not screenshots**: call `take_snapshot` or `evaluate_script` (returning `{url, inputs, buttons, text}`) instead of `take_screenshot`. Screenshots are slow and waste turns.
+2. **Batch steps**: run multi-step fills/clicks/reads in a single `evaluate_script` or a single `.venv/bin/python` Playwright script instead of separate `click` → `wait` → `fill` → `screenshot` turns.
+3. **Reuse open tabs/profiles**: check `list_pages` + `select_page` (or existing profile dirs) before launching a new browser.
+4. **Fast waits**: use `domcontentloaded` + short state polls (300–500ms, max 8s timeout). Never use `networkidle`, long fixed `sleep`s, or 30s timeouts on disabled inputs.
+
+### Android Emulator (`adb` / Redroid)
+1. **Dump UI XML, not `screencap`**: use `adb shell uiautomator dump /dev/tty` to get all text, resource-ids, and tap bounds in one fast call instead of pulling screenshots.
+2. **Chain `adb` commands in one shell call**: combine tap + wait + next dump (`adb shell "input tap X Y && sleep 1 && input text 'abc' && uiautomator dump /dev/tty"`) instead of one tool call per tap.
+3. **Jump directly via intents**: use `adb shell am start` / `monkey` / `settings` / `pm` commands instead of navigating launcher or settings menus by hand.
+4. **Check state first**: run `adb devices` + `adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'` once to see what's actually on screen before tapping.

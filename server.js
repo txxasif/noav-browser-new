@@ -27,6 +27,7 @@ function optionalRoute(rel) {
   return () => false;
 }
 const handleIgCheck = optionalRoute('./server/routes-igcheck');
+const handleMetaV2 = optionalRoute('./server/routes-metav2');
 const handleTg = optionalRoute('./server/routes-tg');
 const handleIgV2 = optionalRoute('./server/routes-igv2');
 const handleIgV3 = optionalRoute('./server/routes-igv3');
@@ -38,6 +39,7 @@ const handleOtp2 = optionalRoute('./server/routes-otp2');
 const handleOtp4 = optionalRoute('./server/routes-otp4');
 const handleHorizon = optionalRoute('./server/routes-horizon');
 const handleEmu = optionalRoute('./server/emu/dash');
+const handleInsta2fa = optionalRoute('./server/routes-insta2fa');
 
 const handleLicense = require('./server/routes-license');
 const handleUpdates = require('./server/routes-updates');
@@ -87,6 +89,8 @@ const server = http.createServer((req, res) => {
   if (res.headersSent) return;
   if (handleMeta(req, res, urlObj, pathname, ctx)) return;
   if (res.headersSent) return;
+  if (handleMetaV2(req, res, urlObj, pathname, ctx)) return;
+  if (handleInsta2fa(req, res, urlObj, pathname, ctx)) return;
   if (handleIgV2(req, res, urlObj, pathname, ctx)) return;
   if (handleIgV3(req, res, urlObj, pathname, ctx)) return;
   if (handleIgV4(req, res, urlObj, pathname, ctx)) return;

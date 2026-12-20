@@ -439,6 +439,25 @@ class LifecycleMixin:
         Never raises: a failed number must not lose the Meta account that was just created."""
         info: dict = {"status": "skipped"}
         try:
+            # New flow (dashboard Add number): random BD number via the close-the-code-prompt
+            # trick + Contact-info auto-add + temp-email delete + authenticator-app 2FA.
+            if str(os.environ.get("META_PHONE_TOTP", "")).strip().lower() in ("1", "true", "yes", "on"):
+                from core.meta_phone_totp import run_flow
+                self.log('[📱] Phone + 2FA (random BD number, contact-info trick, TOTP) — same session…')
+                info = run_flow(self)
+                if info.get("status") == "connected":
+                    self.meta_totp_secret = info.get("totp_secret") or ""
+                    self.meta_recovery_codes = info.get("recovery_codes") or []
+                    self.meta_phone = info.get("number") or ""
+                    self.meta_twofa_enabled = bool(info.get("twofa_enabled"))
+                    self.twofa_secret = self.meta_totp_secret
+                    self.log(f'<font color="#22d3ee"><b>[📱] Number {info.get("number")} added + TOTP 2FA enabled '
+                             f'(secret stored, {len(self.meta_recovery_codes)} recovery codes).</b></font>')
+                else:
+                    self.log(f'[📱] Phone+TOTP step ended: {info.get("status")} {info.get("step", "")} '
+                             f'{info.get("note", "")}'.rstrip())
+                self._phone = info
+                return info
             import phone_otp as P
             from emu.zenex import Zenex
             key = os.environ.get("ZENEX_KEY", "")
@@ -606,7 +625,7 @@ class LifecycleMixin:
             "meta_password": getattr(self, "password", "") or "",
             "username": getattr(self, "ig_username", None) or getattr(self, "username", None) or "",
             "instagram_username": "" if is_meta_only else (getattr(self, "ig_username", None) or getattr(self, "username", None) or ""),
-            "twofa_secret": getattr(self, "insta_secret", None) or "",
+            "twofa_secret": getattr(self, "insta_secret", None) or getattr(self, "meta_totp_secret", None) or "",
             "session_file": session_file,
             "tg_account": getattr(self, "tg_id", "") or "",
             "tg_login": getattr(self, "tg_creds", {}).get("login", ""),
@@ -656,6 +675,12 @@ class LifecycleMixin:
                        phone_connected_at=int(time.time()))
         elif _ph.get("status") and _ph.get("status") != "skipped":
             rec["phone_status"] = _ph["status"]
+        # Meta Account authenticator-app 2FA record (stored in the account's extra JSON).
+        if getattr(self, "meta_totp_secret", ""):
+            rec.update(meta_totp_secret=self.meta_totp_secret,
+                       meta_twofa_enabled=bool(getattr(self, "meta_twofa_enabled", False)),
+                       meta_recovery_codes=getattr(self, "meta_recovery_codes", []),
+                       meta_phone=getattr(self, "meta_phone", "") or _ph.get("number", ""))
 
         _hz = getattr(self, "_horizon", None) or {}
         if _hz.get("status") == "connected":

@@ -47,6 +47,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"></noscript>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="i2f.css?v=4">
 </head>
 <body>
   <div class="app-layout">
@@ -84,52 +85,18 @@
           <span>Instagram Creator</span>
           <span id="metainsta-badge-ig" class="nav-pill nav-pill--tool">0</span>
         </button>
-        <button class="nav-item" data-view="view-igv2" title="IG Creator v2 — Meta list → emulator onboarding → cookies for TG tasks">
-          <i class="fa-brands fa-instagram" style="color: #4ade80;"></i>
-          <span>IG Creator - v2</span>
-          <span id="igv2-badge" class="nav-pill nav-pill--tool">0</span>
-        </button>
-        <button class="nav-item" data-view="view-igv3" title="IG Creator v3 — Meta list → app login → logout → browser login → cookies">
-          <i class="fa-brands fa-instagram" style="color: #38bdf8;"></i>
-          <span>IG Creator - v3</span>
-          <span id="igv3-badge" class="nav-pill nav-pill--tool">0</span>
-        </button>
-        <button class="nav-item" data-view="view-igv4" title="IG Creator v4 — AZ-bot number → web signup → onboarding → cookies">
-          <i class="fa-brands fa-instagram" style="color: #a3e635;"></i>
-          <span>IG Creator - v4</span>
-          <span id="igv4-badge" class="nav-pill nav-pill--tool">0</span>
-        </button>
         <button class="nav-item" data-view="view-coin" title="Coin Hunter — feed v4 accounts into the Coinsta fleet and keep SmartMiner running">
           <i class="fa-solid fa-coins" style="color: #fbbf24;"></i>
           <span>Coin Hunter</span>
           <span id="coin-badge" class="nav-pill nav-pill--tool">0</span>
         </button>
+        <button class="nav-item" data-view="view-insta2fa" title="Create Insta 2FA — PayGo Create Inst (2FA) → Android Web Engine native IG signup → 2FA with bot extra-email code → Account registered (parallel)">
+          <i class="fa-brands fa-instagram" style="color: #f472b6;"></i>
+          <span>Create Insta 2FA</span>
+          <span id="insta2fa-badge" class="nav-pill nav-pill--tool">0</span>
+        </button>
 
         <div class="nav-section-title">TOOLS</div>
-        <button class="nav-item" data-view="view-otp" title="OTP Lab — Meta list → Account Center → Zenex number → SMS code">
-          <i class="fa-solid fa-key" style="color: #818cf8;"></i>
-          <span>OTP Lab</span>
-          <span class="nav-pill nav-pill--tool" style="background:rgba(129,140,248,.18);color:#a5b4fc;">NEW</span>
-        </button>
-
-        <button class="nav-item" data-view="view-otp2" title="OTP Lab v2 — TG bot numbers → Facebook recovery → OTP (headless, VPN, human-check policy)">
-          <i class="fa-solid fa-key-skeleton" style="color: #22d3ee;"></i>
-          <span>OTP Lab v2</span>
-          <span class="nav-pill nav-pill--tool" style="background:rgba(34,211,238,.16);color:#67e8f9;">NEW</span>
-        </button>
-
-        <button class="nav-item" data-view="view-otp4" title="OTP Lab v4 — TG bot numbers → Facebook Lite on the emulator → OTP (no recovery)">
-          <i class="fa-solid fa-mobile-screen-button" style="color: #4ade80;"></i>
-          <span>OTP Lab v4</span>
-          <span class="nav-pill nav-pill--tool" style="background:rgba(74,222,128,.16);color:#86efac;">NEW</span>
-        </button>
-
-        <button class="nav-item" data-view="view-otp3" title="OTP Lab v3 — Meta list → Account Center → number from the TG bot → code from its DM">
-          <i class="fa-solid fa-key-skeleton" style="color: #a78bfa;"></i>
-          <span>OTP Lab v3</span>
-          <span class="nav-pill nav-pill--tool" style="background:rgba(167,139,250,.18);color:#c4b5fd;">NEW</span>
-        </button>
-
         <button class="nav-item" data-view="view-otpcheck" title="Mail OTP Checker — paste emails in any format, get the latest Instagram/Meta code">
           <i class="fa-solid fa-envelope-circle-check" style="color: #34d399;"></i>
           <span>Mail OTP</span>
@@ -291,6 +258,10 @@
           <div id="igv4-root"></div>
         </section>
 
+        <section id="view-metav2" class="view-panel" aria-label="Meta Creator v2 — Meta AI login">
+          <div id="metav2-root"></div>
+        </section>
+
     <section id="view-coin" class="view-panel" aria-label="Coin Hunter — Coinsta account feeder">
     </section>
 
@@ -327,6 +298,11 @@
         <!-- ================= VIEW: HORIZON (tools) ================= -->
         <section id="view-horizon" class="view-panel" aria-label="Horizon">
           <div id="horizon-root"></div>
+        </section>
+
+        <!-- ================= VIEW: CREATE INSTA 2FA (workspace) ================= -->
+        <section id="view-insta2fa" class="view-panel" aria-label="Create Insta 2FA">
+          <div id="insta2fa-root"></div>
         </section>
 
         <!-- ================= VIEW: EMULATOR (Redroid dashboard) ================= -->
@@ -924,6 +900,7 @@
   <script src="js/nova-igv2.js?v=4" defer></script>
   <script src="js/nova-igv3.js?v=2" defer></script>
   <script src="js/nova-igv4.js?v=1" defer></script>
+  <script src="js/nova-metav2.js?v=1" defer></script>
   <script src="js/nova-coin.js?v=1" defer></script>
   <script src="js/nova-otpcheck.js?v=1" defer></script>
   <script src="js/nova-otp.js?v=11" defer></script>
@@ -931,6 +908,7 @@
   <script src="js/nova-otp4.js?v=12" defer></script>
   <script src="js/nova-otp3.js?v=5" defer></script>
   <script src="js/nova-horizon.js?v=1" defer></script>
+  <script src="js/nova-insta2fa.js?v=7" defer></script>
   <script src="js/nova-proxy.js?v=1" defer></script>
   <script src="js/nova-taskly2fa.js?v=8" defer></script>
   <script src="js/nova-tasklycookie.js?v=4" defer></script>

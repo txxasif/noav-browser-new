@@ -35,7 +35,7 @@ from __future__ import annotations
 import json
 import sys
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from emu.adb import Device
 
@@ -71,6 +71,20 @@ def _sh(dev: Device, cmd: str, timeout: int = 20) -> str:
     return out if code == 0 else ""
 
 
+def _docker_root(dev: Device, cmd: str, timeout: int = 20) -> Optional[Tuple[int, str, str]]:
+    """Run ``cmd`` as root via ``docker exec`` when the serial maps to a local container."""
+    name = _container(dev)
+    if not name:
+        return None
+    import subprocess
+    try:
+        p = subprocess.run(["docker", "exec", name, "sh", "-c", cmd],
+                           capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout or "", p.stderr or ""
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _is_root(dev: Device) -> bool:
     """True when adbd already runs as root (`adb root`), so `su 0` is unnecessary.
 
@@ -91,8 +105,25 @@ def _reset_root(dev: Device) -> None:
         delattr(dev, "_hooks_root")
 
 
-def _as_root(dev: Device, cmd: str) -> str:
-    return cmd if _is_root(dev) else f"su 0 {cmd}"
+def _root_shell(dev: Device, cmd: str, timeout: int = 20) -> Tuple[int, str, str]:
+    """Execute ``cmd`` as root without triggering Magisk shell-uid `su` rejections."""
+    res = _docker_root(dev, cmd, timeout=timeout)
+    if res is not None:
+        return res
+    if _is_root(dev):
+        return dev.shell(cmd, timeout=timeout)
+    try:
+        if dev.ensure_root(timeout=min(timeout, 15)):
+            setattr(dev, "_hooks_root", True)
+            return dev.shell(cmd, timeout=timeout)
+    except Exception:  # noqa: BLE001
+        pass
+    return dev.shell(f"su 0 {cmd}", timeout=timeout)
+
+
+def _sh_root(dev: Device, cmd: str, timeout: int = 20) -> str:
+    code, out, _ = _root_shell(dev, cmd, timeout=timeout)
+    return out if code == 0 else ""
 
 
 def _prop(dev: Device, key: str) -> str:
@@ -100,7 +131,7 @@ def _prop(dev: Device, key: str) -> str:
 
 
 def _exists(dev: Device, path: str) -> bool:
-    return bool(_sh(dev, _as_root(dev, f"ls -d {path} 2>/dev/null")).strip())
+    return bool(_sh_root(dev, f"ls -d {path} 2>/dev/null").strip())
 
 
 def _container(device: Device) -> Optional[str]:
@@ -129,31 +160,43 @@ def _zygote_exe(dev: Device) -> str:
     pid = pid.split()[0] if pid else ""
     if not pid:
         return "no-zygote-pid"
-    return _sh(dev, f"readlink /proc/{pid}/exe 2>/dev/null").strip() or "unknown"
+    return _sh_root(dev, f"readlink /proc/{pid}/exe 2>/dev/null").strip() or "unknown"
 
 
 def status(device: Device) -> Dict[str, object]:
     """Read-only capability snapshot. Never reboots, never writes."""
-    version = _sh(device, "/sbin/magisk -v 2>/dev/null").strip()
+    version = _sh_root(
+        device,
+        "(/sbin/magisk -v || /data/adb/magisk/magisk -v) 2>/dev/null",
+    ).strip()
     setting = ""
     if version:
-        out = _sh(device, "/sbin/magisk --sqlite \"SELECT value FROM settings "
-                           "WHERE key='zygisk'\" 2>/dev/null")
+        out = _sh_root(
+            device,
+            "(/sbin/magisk --sqlite \"SELECT value FROM settings WHERE key='zygisk'\" "
+            "|| /data/adb/magisk/magisk --sqlite \"SELECT value FROM settings WHERE key='zygisk'\") 2>/dev/null",
+        )
         setting = out.strip().split("=")[-1].strip()
     zygote = _zygote_exe(device)
-    pid_zygiskd = _sh(device, "pidof zygiskd 2>/dev/null").strip()
+    pid_zygiskd = _sh_root(device, "pidof zygiskd 2>/dev/null").strip()
     app_process = _sh(device, "ls -l /system/bin/app_process64 2>/dev/null").strip()
-    modules = [m for m in _sh(device, "ls /data/adb/modules 2>/dev/null").split() if m]
-    pending = [m for m in _sh(device, "ls /data/adb/modules_update 2>/dev/null").split() if m]
+    modules = [m for m in _sh_root(device, "ls /data/adb/modules 2>/dev/null").split() if m]
+    pending = [m for m in _sh_root(device, "ls /data/adb/modules_update 2>/dev/null").split() if m]
     marker = {
         "post_fs_data": _exists(device, f"{MARKER_DIR}/post-fs-data"),
         "service": _exists(device, f"{MARKER_DIR}/service"),
     }
     lspd = _exists(device, "/data/adb/lspd") or bool(
         _sh(device, "pidof lspd 2>/dev/null").strip())
-    # Zygisk is live only if the zygote runs a Magisk-provided app_process, or
-    # the zygisk daemon exists. Either alone is enough; a Magisk setting is not.
-    zygisk_active = bool(pid_zygiskd) or ("magisk" in zygote and "app_process" in zygote)
+    nb_zygisk = bool(_sh_root(
+        device,
+        "Z=$(pidof zygote64 2>/dev/null | awk '{print $1}'); "
+        "[ -n \"$Z\" ] && grep -q 'libzygisk' /proc/$Z/maps 2>/dev/null && echo 1",
+    ).strip())
+    ig_shim = _exists(device, "/data/.realism/librealism64.so")
+    # Zygisk is live if app_process is replaced, zygiskd runs, or Magisk maps
+    # libzygisk via native bridge inside zygote64.
+    zygisk_active = bool(pid_zygiskd) or ("magisk" in zygote and "app_process" in zygote) or nb_zygisk
     return {
         "serial": device.serial,
         "container": _container(device),
@@ -167,6 +210,7 @@ def status(device: Device) -> Dict[str, object]:
         "modules_pending_merge": pending,
         "marker": marker,
         "lsposed": lspd,
+        "ig_realism_shim": ig_shim,
     }
 
 
@@ -183,22 +227,19 @@ def install_marker(device: Device, log=print) -> bool:
         f"{MODULE_DIR}/service.sh": _SERVICE.format(md=MARKER_DIR),
     }
     ok = True
-    device.shell(_as_root(device, f"rm -rf {MARKER_DIR}"), timeout=20)
-    device.shell(_as_root(device, f"mkdir -p {MODULE_DIR} {MARKER_DIR}"), timeout=20)
+    _root_shell(device, f"rm -rf {MARKER_DIR} && mkdir -p {MODULE_DIR} {MARKER_DIR}", timeout=20)
     for path, body in files.items():
         tmp = f"/data/local/tmp/{path.rsplit('/', 1)[-1]}"
         if not device.push_bytes(body.encode(), tmp):
             log(f"hooks: cannot push {tmp}")
             ok = False
             continue
-        code, _, err = device.shell(
-            _as_root(device, f"cp {tmp} {path} && chmod 644 {path} || echo FAIL"),
-            timeout=20)
-        if "FAIL" in (err or "") or code != 0:
-            log(f"hooks: cannot install {path}: {err.strip()[:80]}")
+        code, out, err = _root_shell(
+            device, f"cp {tmp} {path} && chmod 644 {path} && rm -f {tmp}", timeout=20)
+        if code != 0 or not _exists(device, path):
+            log(f"hooks: cannot install {path}: {(err or out).strip()[:80]}")
             ok = False
-    device.shell(_as_root(device, f"chmod 755 {MODULE_DIR}/post-fs-data.sh "
-                                  f"{MODULE_DIR}/service.sh"), timeout=20)
+    _root_shell(device, f"chmod 755 {MODULE_DIR}/post-fs-data.sh {MODULE_DIR}/service.sh", timeout=20)
     log(f"hooks: marker module installed at {MODULE_DIR}" if ok
         else "hooks: marker module install INCOMPLETE")
     return ok
@@ -238,7 +279,7 @@ def reboot_container(device: Device, wait: int = 180, log=print) -> bool:
 
 
 def cleanup_marker(device: Device, log=print) -> None:
-    device.shell(_as_root(device, f"rm -rf {MODULE_DIR} {MARKER_DIR}"), timeout=30)
+    _root_shell(device, f"rm -rf {MODULE_DIR} {MARKER_DIR}", timeout=30)
     log("hooks: marker module removed")
 
 
@@ -280,13 +321,17 @@ def enable_zygisk(device: Device, log=print) -> bool:
     ``app_process64``), which is exactly why the probe reports injection and
     module execution separately instead of trusting this flag.
     """
-    out = _sh(device, _as_root(
+    _root_shell(
         device,
         "/sbin/magisk --sqlite \"REPLACE INTO settings (key,value) "
-        "VALUES('zygisk',1);\""), timeout=30)
-    ok = _sh(device, _as_root(device, "/sbin/magisk --sqlite "
-                                      "\"SELECT value FROM settings WHERE key='zygisk'\""),
-             timeout=30).strip().endswith("1")
+        "VALUES('zygisk',1);\"",
+        timeout=30,
+    )
+    ok = _sh_root(
+        device,
+        "/sbin/magisk --sqlite \"SELECT value FROM settings WHERE key='zygisk'\"",
+        timeout=30,
+    ).strip().endswith("1")
     log(f"hooks: zygisk setting -> {'1' if ok else 'failed'}")
     return ok
 

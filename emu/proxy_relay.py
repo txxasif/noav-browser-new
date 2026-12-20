@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import select
 import socket
 import socketserver
@@ -39,6 +40,30 @@ from emu.adb import Device
 
 BRIDGE_GW = "172.17.0.1"          # fallback only — the live gateway wins
 DEFAULT_PORTS = {"http": 8080, "https": 8080, "socks5": 1080, "socks": 1080}
+
+
+def clean_country(country: str = "") -> str:
+    """Return an uppercase 2-letter ISO country code, or empty string."""
+    cc = re.sub(r"[^A-Za-z]", "", str(country or "")).upper()
+    return cc[:2] if len(cc) >= 2 else ""
+
+
+def extract_country(user: str = "") -> str:
+    """Extract pinned exit country (``-country-XX`` / ``-region-XX``) from a username."""
+    m = re.search(r"-(?:country|region)-([A-Za-z]{2})\b", str(user or ""), flags=re.I)
+    return m.group(1).upper() if m else ""
+
+
+def user_for_country(user: str, country: str = "") -> str:
+    """Rewrite a residential gateway username to exit via ``country`` (empty = unchanged)."""
+    u = str(user or "")
+    cc = clean_country(country)
+    if not u or not cc:
+        return u
+    for token in ("country", "region"):
+        if re.search(rf"-{token}-[A-Za-z]{{2}}", u, flags=re.I):
+            return re.sub(rf"-{token}-[A-Za-z]{{2}}", f"-{token}-{cc}", u, flags=re.I)
+    return f"{u}-country-{cc}"
 
 
 def parse(line: str) -> dict:
@@ -283,24 +308,80 @@ class ProxyRelay:
 # --------------------------------------------------------------------------
 def gateway(dev) -> str:
     """The container's default gateway (``172.17.0.1`` only on the default bridge)."""
+    import re
+    cmds = (
+        "ip route get 8.8.8.8 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i==\"via\"){print $(i+1); exit}}'",
+        "ip route show table all 2>/dev/null | awk '/^default via/{print $3; exit}'",
+        "ip route | awk '/^default/{print $3; exit}'",
+    )
+    for cmd in cmds:
+        try:
+            code, out, _ = dev.shell(cmd, timeout=8)
+            if code == 0 and out.strip():
+                cand = out.strip().splitlines()[0].strip()
+                if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", cand):
+                    return cand
+        except Exception:  # noqa: BLE001
+            pass
+    return BRIDGE_GW
+
+
+def _container_for_serial(serial: str) -> str:
+    """Best-effort resolve Docker container name publishing the adb ``host:port``."""
+    if not serial or ":" not in serial:
+        return ""
+    port = serial.rsplit(":", 1)[-1].strip()
+    if not port.isdigit():
+        return ""
+    import subprocess
     try:
-        code, out, _ = dev.shell("ip route | awk '/^default/{print $3; exit}'", timeout=8)
-        if code == 0 and out.strip():
-            return out.strip().splitlines()[0]
+        r = subprocess.run(
+            ["docker", "ps", "--filter", f"publish={port}", "--format", "{{.Names}}"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip().splitlines()[0].strip()
     except Exception:  # noqa: BLE001
         pass
-    return BRIDGE_GW
+    return ""
+
+
+def _toggle_quic_block(dev: Device, block: bool) -> None:
+    """Block or unblock app UDP:443 (QUIC) inside the container so apps use HTTP proxy."""
+    cname = _container_for_serial(getattr(dev, "serial", ""))
+    if not cname:
+        return
+    import subprocess
+    rule = "OUTPUT -p udp --dport 443 -m owner --uid-owner 10000:99999 -j REJECT"
+    cmd_str = (
+        f"for tb in iptables ip6tables; do "
+        f"command -v $tb >/dev/null 2>&1 || continue; "
+        + (f"$tb -C {rule} 2>/dev/null || $tb -A {rule} 2>/dev/null || true; "
+           if block else
+           f"while $tb -D {rule} 2>/dev/null; do :; done; ")
+        + "done"
+    )
+    try:
+        subprocess.run(["docker", "exec", cname, "sh", "-c", cmd_str],
+                       capture_output=True, timeout=6)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def attach(dev: Device, relay_port: int, host: Optional[str] = None) -> str:
     """Point the device's global proxy at this relay. Returns the host used."""
     gw = host or gateway(dev)
-    # Global proxy is what apps use; the global_http_proxy_* triplet is what
-    # Settings/ConnectivityManager echo back to anything that inspects config.
-    dev.shell(f"settings put global http_proxy {gw}:{relay_port}", timeout=10)
-    dev.shell(f"settings put global global_http_proxy_host {gw}", timeout=10)
-    dev.shell(f"settings put global global_http_proxy_port {relay_port}", timeout=10)
-    dev.shell("settings delete global global_http_proxy_exclusion_list", timeout=10)
+    # Populate ConnectivityManager triplet before http_proxy so apps + ConnectivityService
+    # read consistent host/port/exclusion state, and disable Private DNS + app QUIC leaks.
+    dev.shell(
+        f"settings put global global_http_proxy_host {gw}; "
+        f"settings put global global_http_proxy_port {relay_port}; "
+        f"settings delete global global_http_proxy_exclusion_list; "
+        f"settings put global http_proxy {gw}:{relay_port}; "
+        f"settings put global private_dns_mode off",
+        timeout=12,
+    )
+    _toggle_quic_block(dev, True)
     return gw
 
 
@@ -308,55 +389,81 @@ def detach(dev: Device) -> None:
     dev.shell("settings put global http_proxy :0; settings delete global http_proxy; "
               "settings delete global global_http_proxy_host; "
               "settings delete global global_http_proxy_port; "
-              "settings delete global global_http_proxy_exclusion_list", timeout=10)
+              "settings delete global global_http_proxy_exclusion_list; "
+              "settings delete global private_dns_mode", timeout=10)
+    _toggle_quic_block(dev, False)
+
+
+def _http_get_via_relay(relay_port: int, host: str, path: str, timeout: float) -> tuple:
+    s = socket.create_connection(("127.0.0.1", relay_port), timeout=timeout)
+    s.sendall(f"GET http://{host}{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
+    s.settimeout(timeout)
+    buf = b""
+    while len(buf) < 16384:
+        try:
+            chunk = s.recv(4096)
+        except socket.timeout:
+            break
+        if not chunk:
+            break
+        buf += chunk
+        if b"\r\n\r\n" in buf and (b"Content-Length" in buf or b"Connection: close" in buf):
+            body = buf.split(b"\r\n\r\n", 1)[1]
+            if b"Content-Length" not in buf:
+                break
+            try:
+                need = int(buf.split(b"Content-Length:", 1)[1].split(b"\r\n")[0].strip())
+                if len(body) >= need:
+                    break
+            except (ValueError, IndexError):
+                break
+    s.close()
+    head, _, raw_body = buf.partition(b"\r\n\r\n")
+    status = head.split(b"\r\n", 1)[0].decode("latin1")
+    return status, raw_body.decode("utf-8", "replace").strip()
 
 
 def public_ip(spec: dict, timeout: int = 25) -> dict:
-    """Fetch the exit IP through a freshly started relay (the dashboard's Test).
-
-    Proves the credential + upstream work BEFORE touching a device, and shows
-    the exact IP the emulator will present.
-    """
+    """Fetch the exit IP + geo through a freshly started relay (the dashboard's Test)."""
     sticky = ""
     host = str(spec.get("host") or "")
+    country = clean_country(str(spec.get("country") or ""))
+    eff_user = user_for_country(str(spec.get("user") or ""), country)
     if spec.get("sticky"):
         sticky = spec["sticky"]
-    relay = ProxyRelay(host, int(spec.get("port") or 0), str(spec.get("user") or ""),
+    relay = ProxyRelay(host, int(spec.get("port") or 0), eff_user,
                        str(spec.get("pass") or ""), kind=str(spec.get("kind") or "http"),
                        sticky=sticky).start()
     started = time.time()
     try:
-        s = socket.create_connection(("127.0.0.1", relay.port), timeout=timeout)
-        s.sendall(b"GET http://api.ipify.org/ HTTP/1.1\r\nHost: api.ipify.org\r\n"
-                  b"Connection: close\r\n\r\n")
-        s.settimeout(timeout)
-        buf = b""
-        # A proxy holds the client socket open after the response, so a read
-        # timeout here means "done", not "failed" — treating it as failure
-        # reported a perfectly working proxy as `timed out`.
-        while len(buf) < 8192:
+        # Try ip-api.com first so Test confirms exit country + city alongside the IP.
+        status, body = _http_get_via_relay(
+            relay.port, "ip-api.com", "/json?fields=status,country,countryCode,city,isp,query", timeout
+        )
+        ok = status.startswith("HTTP/1.1 200") or status.startswith("HTTP/1.0 200")
+        if ok and body:
             try:
-                chunk = s.recv(4096)
-            except socket.timeout:
-                break
-            if not chunk:
-                break
-            buf += chunk
-            if b"\r\n\r\n" in buf and (b"Content-Length" in buf or b"Connection: close" in buf):
-                body = buf.split(b"\r\n\r\n", 1)[1]
-                if b"Content-Length" not in buf:
-                    break
-                try:
-                    need = int(buf.split(b"Content-Length:", 1)[1].split(b"\r\n")[0].strip())
-                    if len(body) >= need:
-                        break
-                except (ValueError, IndexError):
-                    break
-        s.close()
-        body = buf.split(b"\r\n\r\n", 1)[-1].decode("utf-8", "replace").strip()
-        status = buf.split(b"\r\n", 1)[0].decode("latin1")
+                geo = json.loads(body)
+                if geo.get("query"):
+                    return {
+                        "ok": True,
+                        "ip": geo.get("query") or "",
+                        "country": str(geo.get("countryCode") or country or "").upper(),
+                        "country_name": geo.get("country") or "",
+                        "city": geo.get("city") or "",
+                        "isp": geo.get("isp") or "",
+                        "requested_country": country,
+                        "ms": int((time.time() - started) * 1000),
+                        "kind": relay.kind,
+                        "status": status,
+                        "error": "",
+                    }
+            except ValueError:
+                pass
+        status, body = _http_get_via_relay(relay.port, "api.ipify.org", "/", timeout)
         ok = status.startswith("HTTP/1.1 200") or status.startswith("HTTP/1.0 200")
         return {"ok": bool(ok and body), "ip": body if ok else "",
+                "country": country, "requested_country": country,
                 "ms": int((time.time() - started) * 1000),
                 "kind": relay.kind, "status": status,
                 "error": "" if ok else status.strip()}
@@ -374,12 +481,35 @@ def _b64json(raw: str) -> dict:
 def main(argv: Optional[list] = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
-        print(json.dumps({"error": "usage: test --b64 <base64 json>"}))
+        print(json.dumps({"error": "usage: test (--b64 <base64 json> | --id <pool_id>) [--country XX]"}))
         return 2
     cmd = args[0]
+    cc = ""
+    if "--country" in args:
+        ci = args.index("--country")
+        cc = args[ci + 1] if ci + 1 < len(args) else ""
     if cmd == "test" and "--b64" in args:
         try:
-            print(json.dumps(public_ip(_b64json(args[args.index("--b64") + 1]))))
+            spec = _b64json(args[args.index("--b64") + 1])
+            if cc:
+                spec["country"] = cc
+            print(json.dumps(public_ip(spec)))
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 1
+    if cmd == "test" and "--id" in args:
+        try:
+            from emu import proxy_pool as PP
+            pid = args[args.index("--id") + 1]
+            row, _ = PP.pick(country=cc) if pid in ("", "auto") else (PP.get(pid), 0)
+            if not row:
+                print(json.dumps({"ok": False, "error": f"proxy not found: {pid}"}))
+                return 1
+            spec = dict(row)
+            if cc:
+                spec["country"] = cc
+            print(json.dumps(public_ip(spec)))
             return 0
         except Exception as exc:  # noqa: BLE001
             print(json.dumps({"ok": False, "error": str(exc)}))

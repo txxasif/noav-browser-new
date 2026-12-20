@@ -81,6 +81,12 @@ PAYGO_2FA_POOL = "paygo_2fa_pool"
 # account from scratch instead of reusing a pooled IG session). Offered on
 # the TG Classic PayGo page; the #/paygo2fa panel keeps using PAYGO_2FA_POOL.
 PAYGO_2FA = "paygo_2fa"
+# New "Create Insta 2FA" workspace: the native IG-signup 2FA flow (bot-issued
+# email/login/password -> IG native email signup -> bot Get code -> Accounts
+# Center 2FA with bot "Get extra email code for 2FA" -> submit key -> confirm
+# -> Account registered). Same bot button path on Taskly + PayGo, but its own
+# canonical id + native flow so the classic Meta→IG 2FA tasks stay untouched.
+INSTA_2FA = "insta_2fa"
 FASTPAY_2FA = "fastpay_ig_2fa"  # Instagram 2FA payout — FastPay bot (key -> code)
 # FastPay "Instagram 2FA" run as a POOL DRAIN: reuse a pre-created IG account
 # (rename via Web API + 2FA + password) instead of creating Meta→IG.
@@ -101,6 +107,7 @@ LABELS = {
     COOKIES_2FA: "📱 Create Inst (Cookies)",
     PAYGO_2FA_POOL: "📱 Create Inst (2FA)",
     PAYGO_2FA: "📱 Create Inst (2FA)",
+    INSTA_2FA: "📱 Create Inst (2FA)",
     FASTPAY_2FA: "Instagram 2FA",
     FASTPAY_2FA_POOL: "Instagram 2FA",
 }
@@ -117,6 +124,10 @@ ALIASES = {
     "Create Inst (2FA)": INST_2FA,
     "📱 Create Inst (2FA)": INST_2FA,
     "Create Inst": INST_2FA,
+    # Dedicated workspace: native IG signup + bot-code 2FA + register.
+    "Create Insta 2FA": INSTA_2FA,
+    "Insta 2FA": INSTA_2FA,
+    "insta_2fa": INSTA_2FA,
     # Dashboard-only alias for the NEW "Taskly 2FA" panel (pooled drain mode).
     # It resolves to the same bot button/path but the pool flow/runner.
     "Taskly 2FA": INST_2FA_POOL,
@@ -168,6 +179,15 @@ ALIASES = {
 # on words, so "$0.0200" suffixes never matter).
 TASKS = {
     "taskly": {
+        INSTA_2FA: {
+            "label": LABELS[INSTA_2FA],
+            "flow": "native",
+            "price": 0.018,
+            "path": [
+                {"all": ["task"], "none": ["cookie"]},
+                {"all": ["create inst", "2fa"], "none": []},
+            ],
+        },
         NOMAIL: {
             "label": LABELS[NOMAIL],
             "flow": "2fa",
@@ -236,6 +256,15 @@ TASKS = {
         },
     },
     "paygo": {
+        INSTA_2FA: {
+            "label": LABELS[INSTA_2FA],
+            "flow": "native",
+            "price": 0.024,
+            "path": [
+                {"all": ["task"], "none": []},
+                {"all": ["create inst", "2fa"], "none": ["no mail"]},
+            ],
+        },
         COOKIES: {
             "label": LABELS[COOKIES],
             "flow": "cookie",

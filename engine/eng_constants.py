@@ -192,13 +192,21 @@ _ANTIDETECT_TEMPLATE = r"""
   } catch(e) {}
   if (isMobile) {
     try {
-      Object.defineProperty(navigator, 'plugins', { get: () => [], configurable: true });
-      Object.defineProperty(navigator, 'mimeTypes', { get: () => [], configurable: true });
+      Object.defineProperty(navigator, 'pdfViewerEnabled', { get: () => false, configurable: true, enumerable: true });
+      const emptyP = Object.create(PluginArray.prototype);
+      Object.defineProperty(emptyP, 'length', { get: () => 0, enumerable: true });
+      Object.defineProperty(navigator, 'plugins', { get: () => emptyP, configurable: true });
+      const emptyM = Object.create(MimeTypeArray.prototype);
+      Object.defineProperty(emptyM, 'length', { get: () => 0, enumerable: true });
+      Object.defineProperty(navigator, 'mimeTypes', { get: () => emptyM, configurable: true });
     } catch(e) {}
     try {
       if (typeof window.chrome !== 'undefined' && window.chrome) {
         delete window.chrome.webstore;
         delete window.chrome.runtime;
+        delete window.chrome.app;
+        delete window.chrome.csi;
+        delete window.chrome.loadTimes;
       }
     } catch(e) {}
   }
@@ -283,17 +291,38 @@ _ANTIDETECT_TEMPLATE = r"""
   try {
     const gpuVendor = (CONFIG.device && CONFIG.device.gpu && CONFIG.device.gpu.vendor) || (isMobile ? 'Qualcomm' : 'Google Inc. (NVIDIA)');
     const gpuRenderer = (CONFIG.device && CONFIG.device.gpu && CONFIG.device.gpu.renderer) || (isMobile ? 'Adreno (TM) 660' : 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)');
-    const proxy = function(orig) {
-      return function(p) {
-        if (p === 37445) return gpuVendor;
-        if (p === 37446) return gpuRenderer;
-        if (p === 7936) return 'WebKit';
-        if (p === 7937) return 'WebKit WebGL';
+    const DESKTOP_EXTS = new Set([
+      'WEBGL_compressed_texture_s3tc', 'WEBGL_compressed_texture_s3tc_srgb',
+      'EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc',
+      'WEBGL_compressed_texture_pvrtc', 'WEBKIT_WEBGL_compressed_texture_s3tc'
+    ]);
+    const patchGLProto = function(proto) {
+      if (!proto || !proto.getParameter) return;
+      const orig = proto.getParameter;
+      proto.getParameter = function(p) {
+        if (p === 37445 || p === 7936) return gpuVendor;
+        if (p === 37446 || p === 7937) return gpuRenderer;
+        if (isMobile && (p === 3379 || p === 34024 || p === 34076)) return 16384;
+        if (isMobile && p === 3386) return new Int32Array([16384, 16384]);
         return orig.apply(this, arguments);
       };
+      if (isMobile && proto.getSupportedExtensions) {
+        const origExts = proto.getSupportedExtensions;
+        proto.getSupportedExtensions = function() {
+          const l = origExts.apply(this, arguments);
+          return Array.isArray(l) ? l.filter(function(x) { return !DESKTOP_EXTS.has(x); }) : l;
+        };
+      }
+      if (isMobile && proto.getExtension) {
+        const origExt = proto.getExtension;
+        proto.getExtension = function(name) {
+          if (DESKTOP_EXTS.has(String(name || ''))) return null;
+          return origExt.apply(this, arguments);
+        };
+      }
     };
-    if (typeof WebGLRenderingContext !== 'undefined') { WebGLRenderingContext.prototype.getParameter = proxy(WebGLRenderingContext.prototype.getParameter); }
-    if (typeof WebGL2RenderingContext !== 'undefined') { WebGL2RenderingContext.prototype.getParameter = proxy(WebGL2RenderingContext.prototype.getParameter); }
+    if (typeof WebGLRenderingContext !== 'undefined') { patchGLProto(WebGLRenderingContext.prototype); }
+    if (typeof WebGL2RenderingContext !== 'undefined') { patchGLProto(WebGL2RenderingContext.prototype); }
   } catch(e) {}
   try {
     if (CONFIG.network && CONFIG.network.webrtc === 'BLOCK') {

@@ -12,7 +12,9 @@ export function checkAdminAuth(request, env) {
 
 export function generateKey() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const segment = () =>
-    Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-  return `NOVA-${segment()}-${segment()}-${segment()}`;
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  const seg = (start) =>
+    Array.from(bytes.subarray(start, start + 4), (b) => chars[b % chars.length]).join('');
+  return `NOVA-${seg(0)}-${seg(4)}-${seg(8)}`;
 }

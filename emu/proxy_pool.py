@@ -24,6 +24,8 @@ import time
 from contextlib import contextmanager
 from typing import Dict, List, Optional, Tuple
 
+from emu.proxy_relay import clean_country, extract_country
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
 FILE = os.path.join(DATA, "igv2_proxies.json")
@@ -160,6 +162,7 @@ def public(rows: Optional[List[dict]] = None) -> List[dict]:
         u = r["user"]
         out.append({"id": r["id"], "host": r["host"], "port": r["port"],
                     "user": (u[:6] + "…" + u[-8:]) if len(u) > 16 else u,
+                    "country": extract_country(u),
                     "status": r["status"], "checked_at": r["checked_at"],
                     "last_used": r["last_used"], "stats": r["stats"],
                     "cooldown_left": max(0, int(r["cooldown_until"] - now)),
@@ -182,18 +185,20 @@ def summary() -> Dict[str, int]:
 
 
 # ------------------------------------------------------------------ smart distribution
-def _score(r: dict, now: float) -> float:
+def _score(r: dict, now: float, country: str = "") -> float:
     st = r["stats"]
     tries = st["tries"]
     rate = (st["banked"] + 0.5) / (tries + 2)                      # smoothed success rate
     idle = min(600.0, now - r["last_used"]) / 600.0                # 0..1: rest the one just used
     pen = 25.0 * r["streak_preblock"] + 2.0 * st["preblock"]
-    return 60.0 * rate + 40.0 * idle - pen + random.random() * 8.0
+    fit = 8.0 if (country and extract_country(r.get("user", "")) == country) else 0.0
+    return 60.0 * rate + 40.0 * idle + fit - pen + random.random() * 8.0
 
 
-def pick(exclude: Tuple[str, ...] = ()) -> Tuple[Optional[dict], int]:
+def pick(exclude: Tuple[str, ...] = (), country: str = "") -> Tuple[Optional[dict], int]:
     """(proxy, wait_s). ``wait_s`` > 0 means every usable proxy is cooling: sleep that long first."""
     now = time.time()
+    cc = clean_country(country)
     only = [x for x in os.environ.get("IGV2_PROXY_IDS", "").replace(";", ",").split(",") if x.strip()]
     with _locked():
         rows = [r for r in _load() if r["id"] not in exclude and r["status"] in USABLE
@@ -202,7 +207,7 @@ def pick(exclude: Tuple[str, ...] = ()) -> Tuple[Optional[dict], int]:
         return None, 0
     ready = [r for r in rows if r["cooldown_until"] <= now]
     if ready:
-        return max(ready, key=lambda r: _score(r, now)), 0
+        return max(ready, key=lambda r: _score(r, now, cc)), 0
     soon = min(rows, key=lambda r: r["cooldown_until"])
     return soon, int(soon["cooldown_until"] - now) + 1
 

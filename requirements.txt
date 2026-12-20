@@ -10,3 +10,5 @@ vosk==0.3.45
 websockets==17.1
 PyYAML==6.0.3
 PyQt5==5.15.11
+patchright==1.64.4
+httpx==0.29.0

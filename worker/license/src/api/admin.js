@@ -40,6 +40,7 @@ export async function handleAdminGenerate(db, body) {
     if (plan.includes('Lifetime')) type = 'LIFETIME';
     else if (plan.includes('Year')) type = 'YEARLY';
     else if (plan.includes('3 Month')) type = '3_MONTHS';
+    else if (plan.includes('7 Day')) type = '7_DAYS';
     else if (plan.includes('3 Day')) type = '3_DAYS';
 
     const keys = [];
@@ -75,6 +76,20 @@ export async function handleAdminAction(db, body) {
       await db.prepare('UPDATE licenses SET status = \'ACTIVE\' WHERE license_key = ?').bind(licenseKey).run();
     } else if (action === 'unbind_hwid') {
       await db.prepare('UPDATE licenses SET hwid = NULL WHERE license_key = ?').bind(licenseKey).run();
+    } else if (action === 'extend') {
+      const days = Math.min(Math.max(parseInt(body.days, 10) || 0, 1), 3650);
+      const row = await db.prepare('SELECT expires_at FROM licenses WHERE license_key = ?').bind(licenseKey).first();
+      if (!row) return jsonResponse({ success: false, message: 'License not found.' }, 404);
+      const now = new Date();
+      const cur = row.expires_at ? new Date(row.expires_at) : null;
+      const base = cur && cur > now ? cur : now;
+      base.setDate(base.getDate() + days);
+      const newExp = base.toISOString();
+      await db
+        .prepare('UPDATE licenses SET expires_at = ?, status = \'ACTIVE\' WHERE license_key = ?')
+        .bind(newExp, licenseKey)
+        .run();
+      return jsonResponse({ success: true, expires_at: newExp });
     } else if (action === 'delete') {
       await db.prepare('DELETE FROM licenses WHERE license_key = ?').bind(licenseKey).run();
     }

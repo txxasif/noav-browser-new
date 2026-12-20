@@ -172,7 +172,7 @@ function miRowIsDamaged(header, row) {
 function miMailOptionsHtml(kind) {
   return MI_MAIL_PROVIDERS.filter((m) => !m.disabled).map((m, i) => `
     <label class="creator-option">
-      <input type="radio" name="mi-mail-${kind}" value="${m.value}" ${m.value === 'mailfish' ? 'checked' : ''}>
+      <input type="radio" name="mi-mail-${kind}" value="${m.value}" ${m.value === 'grabmail' ? 'checked' : ''}>
       <i class="${m.icon}" style="color: ${m.color};"></i> ${m.label}${m.hint ? ` <span class="creator-option-hint">${m.hint}</span>` : ''}
     </label>`).join('');
 }
@@ -1370,7 +1370,7 @@ function createCreatorWorkspace(root, def, state, shared) {
         meta_flow: (els.metaFlow && els.metaFlow.value) || 'old',
         follow_mode: (els.followMode && els.followMode.value) || ((els.followApi && els.followApi.checked) ? 'api' : 'ui'),
         new_username: (els.username.value || '').trim() || undefined,
-        mail_provider: (mailRadio && mailRadio.value) || 'mailtd',
+        mail_provider: (mailRadio && mailRadio.value) || 'grabmail',
         captcha_mode: (captchaRadio && captchaRadio.value) || 'extension',
         mode: def.mode,
       };

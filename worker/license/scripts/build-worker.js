@@ -13,6 +13,7 @@ const order = [
   'src/api/license.js',
   'src/api/admin.js',
   'src/api/payments.js',
+  'src/api/remote.js',
   'src/ui/head.js',
   'src/ui/licenses.js',
   'src/ui/money.js',
@@ -21,6 +22,7 @@ const order = [
   'src/ui/client-licenses.js',
   'src/ui/client-billing.js',
   'src/ui/shell.js',
+  'src/ui/remote.js',
   'src/index.js',
 ];
 

@@ -191,25 +191,26 @@ export function licenseScript() {
         var expText = l.expires_at ? new Date(l.expires_at).toLocaleDateString() : '<span class="text-slate-500">On 1st activation</span>';
 
         rows += '<tr class="table-row-hover transition">';
-        rows += '<td class="px-5 py-4"><div class="flex items-center gap-2">';
-        rows += '<span class="font-mono font-semibold text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-2 py-1 rounded-lg">' + key + '</span>';
+        rows += '<td class="px-4 py-3.5 whitespace-nowrap"><div class="flex items-center gap-1.5">';
+        rows += '<span class="font-mono text-xs font-semibold text-indigo-300 bg-indigo-500/10 border border-indigo-500/25 px-2.5 py-1 rounded-lg whitespace-nowrap">' + key + '</span>';
         rows += '<button data-action="copy" data-key="' + key + '" title="Copy Key" class="text-slate-500 hover:text-white p-1 rounded transition">';
         rows += '<svg class="w-3.5 h-3.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>';
         rows += '</button></div></td>';
-        rows += '<td class="px-5 py-4"><div class="font-semibold text-slate-200">' + cust + '</div><div class="text-[11px] text-slate-500 font-mono">' + phone + '</div></td>';
-        rows += '<td class="px-5 py-4"><span class="bg-slate-800 text-slate-300 px-2.5 py-1 rounded-md text-[11px] border border-slate-700">' + plan + '</span></td>';
+        rows += '<td class="px-4 py-3.5 whitespace-nowrap"><div class="font-semibold text-slate-200">' + cust + '</div><div class="text-[11px] text-slate-400 font-mono">' + phone + '</div></td>';
+        rows += '<td class="px-4 py-3.5 whitespace-nowrap"><span class="bg-[#0D1117] text-slate-200 px-2.5 py-1 rounded-md text-[11px] border border-[#30363D] whitespace-nowrap">' + plan + '</span></td>';
 
         if (l.hwid) {
-          rows += '<td class="px-5 py-4"><div class="flex items-center gap-2"><span class="font-mono text-emerald-400 text-[11px] bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">' + hwidSnippet + '</span><button data-action="unbind_hwid" data-key="' + key + '" title="Unbind HWID (Reset Machine)" class="text-amber-400 hover:text-amber-300 p-1 text-[11px] hover:underline">Reset</button></div></td>';
+          rows += '<td class="px-4 py-3.5 whitespace-nowrap"><div class="flex items-center gap-2"><span class="font-mono text-emerald-300 text-[11px] bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded whitespace-nowrap">' + hwidSnippet + '</span><button data-action="unbind_hwid" data-key="' + key + '" title="Unbind HWID (Reset Machine)" class="text-amber-400 hover:text-amber-300 px-1.5 py-1 text-[11px] hover:underline">Reset</button></div></td>';
         } else {
-          rows += '<td class="px-5 py-4"><span class="text-slate-500 italic">Unbound (Ready for first PC)</span></td>';
+          rows += '<td class="px-4 py-3.5 whitespace-nowrap"><span class="text-slate-500 italic">Unbound</span></td>';
         }
 
-        rows += '<td class="px-5 py-4 text-slate-400 text-[11px]">' + expText + '</td>';
-        rows += '<td class="px-5 py-4"><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ' + (isActive ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-red-500/10 text-red-400 border border-red-500/20') + '"><span class="w-1.5 h-1.5 rounded-full ' + (isActive ? 'bg-emerald-400 animate-pulse' : 'bg-red-400') + '"></span><span>' + l.status + '</span></span></td>';
+        rows += '<td class="px-4 py-3.5 whitespace-nowrap text-slate-300 text-[11px] tabular-nums">' + expText + '</td>';
+        rows += '<td class="px-4 py-3.5 whitespace-nowrap"><span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ' + (isActive ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/25' : 'bg-red-500/10 text-red-300 border border-red-500/25') + '"><span class="w-1.5 h-1.5 rounded-full ' + (isActive ? 'bg-emerald-400' : 'bg-red-400') + '"></span><span>' + l.status + '</span></span></td>';
         rows += billingCell(key);
 
-        rows += '<td class="px-5 py-4 text-right"><div class="flex items-center justify-end gap-1.5">';
+        rows += '<td class="px-4 py-3.5 whitespace-nowrap text-right"><div class="flex items-center justify-end gap-1.5">';
+        rows += '<button data-action="extend" data-key="' + key + '" class="px-2.5 py-1 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 rounded-lg text-[11px] font-medium transition">Extend</button>';
         rows += '<button data-action="money" data-key="' + key + '" class="px-2.5 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg text-[11px] font-medium transition">Money</button>';
         if (isActive) {
           rows += '<button data-action="revoke" data-key="' + key + '" class="px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg text-[11px] font-medium transition">Revoke</button>';
@@ -244,21 +245,31 @@ export function licenseScript() {
         copyKey(key);
       } else if (action === 'money') {
         if (typeof openMoneyModal === 'function') openMoneyModal(key);
+      } else if (action === 'extend') {
+        var rawDays = prompt('Extend ' + key + ' by how many days? (e.g. 7, 30, 90, 365)', '30');
+        if (rawDays === null) return;
+        var days = parseInt(rawDays, 10);
+        if (!days || days < 1 || days > 3650) {
+          showToast('Enter a valid number of days (1-3650).', 'error');
+          return;
+        }
+        doAction('extend', key, { days: days });
       } else if (action) {
         doAction(action, key);
       }
     }
 
-    async function doAction(action, licenseKey) {
+    async function doAction(action, licenseKey, extra) {
       if (action === 'delete' && !confirm('Are you sure you want to permanently delete this license: ' + licenseKey + '?')) return;
       try {
+        var payload = Object.assign({ action: action, licenseKey: licenseKey }, extra || {});
         var res = await fetch('/api/admin/action', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer ' + token
           },
-          body: JSON.stringify({ action: action, licenseKey: licenseKey })
+          body: JSON.stringify(payload)
         });
         var data = await res.json();
         if (res.ok && data.success) {

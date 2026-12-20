@@ -177,9 +177,10 @@ class EngineIgMixin:
         if self._try_fill(p, "Mobile number or email", self.email, timeout=8000):
             self._try_fill(p, "Password", self.password, timeout=8000)
             try:
-                self._combo(p, "Select Month", self.dob_month)
-                self._combo(p, "Select Day", str(int(self.dob_day)))
-                self._combo(p, "Select Year", self.dob_year)
+                _mn, _, _dy, _yr, _ = self._dob_parts(self.dob_month, self.dob_day, self.dob_year) if hasattr(self, "_dob_parts") else (self.dob_month, "", str(self.dob_day), str(self.dob_year), 0)
+                self._combo(p, "Select Month", _mn or self.dob_month)
+                self._combo(p, "Select Day", _dy)
+                self._combo(p, "Select Year", _yr)
             except Exception as exc:
                 self.log(f'[⚠️] Birthday: {exc}')
             self._try_fill(p, "Name", self.name, timeout=5000)
@@ -226,9 +227,10 @@ class EngineIgMixin:
             if (self._try_wait_combo(p, "Select Month", timeout=12000)
                     or self._try_wait_combo(p, "Month", timeout=3000)):
                 try:
-                    self._combo(p, "Select Month", self.dob_month)
-                    self._combo(p, "Select Day", str(int(self.dob_day)))
-                    self._combo(p, "Select Year", self.dob_year)
+                    _mn2, _, _dy2, _yr2, _ = self._dob_parts(self.dob_month, self.dob_day, self.dob_year) if hasattr(self, "_dob_parts") else (self.dob_month, "", str(self.dob_day), str(self.dob_year), 0)
+                    self._combo(p, "Select Month", _mn2 or self.dob_month)
+                    self._combo(p, "Select Day", _dy2)
+                    self._combo(p, "Select Year", _yr2)
                 except Exception:
                     pass
                 self._try_click(p, "Next", timeout=10000)

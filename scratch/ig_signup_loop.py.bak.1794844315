@@ -1,0 +1,527 @@
+#!/usr/bin/env python3
+"""scratch/ig_signup_loop.py — phone-number IG signup on the redroid device, end to end.
+
+Learned live on ig1 (Pixel 5, 1080x2340) 2026-11-15. Every screen is a marker string
+from `uiautomator dump`; nothing is blind-tapped except the two known wheel rows.
+
+Per attempt:
+  pm clear com.instagram.android -> launch -> "Create new account"
+  -> mobile number (+E.164 typed straight into the single field) -> Next
+  -> OTP screen: the SMS/WhatsApp code never arrives on these numbers, so:
+     "I didn't get the code" -> "Confirm by email" -> grabmail inbox -> emailed 6-digit code
+  -> Create a password -> birthday (year typed into the wheel) -> name -> username
+  -> "I agree" -> "Confirm you're human" is a HARD STOP (user rule: abandon that
+  number/profile, next) -> otherwise finish NUX to the feed.
+
+Usage:
+  .venv/bin/python scratch/ig_signup_loop.py --serial 127.0.0.1:5561 --count 3
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+IG = "com.instagram.android"
+MAIN = f"{IG}/com.instagram.mainactivity.InstagramMainActivity"
+OUT = ROOT / "data" / "ig_signup_runs.json"
+PW = "Asif2026!ig"
+BIRTH_YEAR = "1996"
+
+SERIAL = "127.0.0.1:5561"
+PREFER_SMS = False
+FIXED_NUMBER = ""
+BOT, SERVICE, COUNTRY = "otpreciver", "Instagram", "Italy V1"
+LOG_F = None
+
+
+def log(msg: str, **kw) -> None:
+    line = f"{time.strftime('%H:%M:%S')} {msg} " + (" ".join(f"{k}={v}" for k, v in kw.items()))
+    print(line, flush=True)
+    if LOG_F:
+        LOG_F.write(line + "\n")
+        LOG_F.flush()
+
+
+# ------------------------------------------------------------------ adb / ui
+def sh(*args, timeout: int = 60) -> str:
+    p = subprocess.run(["adb", "-s", SERIAL, *args], capture_output=True, text=True, timeout=timeout)
+    return (p.stdout or "") + (p.stderr or "")
+
+
+def shell(cmd: str, timeout: int = 60) -> str:
+    return sh("shell", cmd, timeout=timeout)
+
+
+def dump() -> list:
+    """[(text, desc, rid, bounds, clickable)] — one entry per visible node with text."""
+    xml = ""
+    for _ in range(3):
+        shell("uiautomator dump --compressed /sdcard/ui.xml", timeout=40)
+        xml = shell("cat /sdcard/ui.xml", timeout=30)
+        if xml.count("<node") > 1:
+            break
+        time.sleep(0.6)
+    out = []
+    for m in re.finditer(r"<node [^>]*>", xml):
+        d = dict(re.findall(r'([\w-]+)="([^"]*)"', m.group(0)))
+        t, c = d.get("text", ""), d.get("content-desc", "")
+        if not (t or c):
+            continue
+        out.append((t, c, d.get("resource-id", "").split("/")[-1], d.get("bounds", ""),
+                    d.get("clickable") == "true"))
+    return out
+
+
+def _val(n, field: int) -> str:
+    return (n[2] if field == 2 else (n[0] if field == 0 else n[1])).lower()
+
+
+def has(nodes, *needles, field: int = 0) -> bool:
+    for n in nodes:
+        v = _val(n, field)
+        for needle in needles:
+            if needle.lower() in v:
+                return True
+    return False
+
+
+def center(bounds: str):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds or "")
+    if not m:
+        return None
+    x1, y1, x2, y2 = map(int, m.groups())
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def tap_node(nodes, *needles, field: int = 0, prefer_clickable: bool = True) -> bool:
+    cand = []
+    for n in nodes:
+        v = _val(n, field)
+        if any(x.lower() in v for x in needles):
+            cand.append(n)
+    if not cand:
+        return False
+    if prefer_clickable:
+        cand.sort(key=lambda n: 0 if n[4] else 1)
+    c = center(cand[0][3])
+    if not c:
+        return False
+    shell(f"input tap {c[0]} {c[1]}")
+    return True
+
+
+SCREEN = {"w": 1080, "h": 2340}
+
+
+def _scale(w: int, h: int) -> None:
+    SCREEN["w"], SCREEN["h"] = w, h
+
+
+def tap(x: int, y: int) -> None:
+    """Blind taps are written for 1080x2340 and scaled to the live screen."""
+    sx = SCREEN["w"] / 1080.0
+    sy = SCREEN["h"] / 2340.0
+    shell(f"input tap {int(x * sx)} {int(y * sy)}")
+
+
+def typ(text: str) -> None:
+    esc = text.replace(" ", "%s")
+    shell(f"input text '{esc}'")
+
+
+
+def has_exact(nodes, *needles, field: int = 1) -> bool:
+    for n in nodes:
+        if _val(n, field) in {x.lower() for x in needles}:
+            return True
+    return False
+
+
+def tap_exact(nodes, *needles, field: int = 1):
+    want = {x.lower() for x in needles}
+    for n in nodes:
+        if _val(n, field) in want:
+            c = center(n[3])
+            if c:
+                shell(f"input tap {c[0]} {c[1]}")
+                return True
+    return False
+
+
+def fill_desc(desc: str, value: str, verify: str = "", attempts: int = 4) -> bool:
+    """Tap a field by its content-desc, wipe it, type `value`, verify from the dump."""
+    want = (verify or value).lower()
+    for _ in range(attempts):
+        nodes = dump()
+        if not (tap_exact(nodes, desc, field=1) or tap_node(nodes, desc, field=1)):
+            time.sleep(0.8)
+            continue
+        time.sleep(1.0)
+        shell("input keyevent 123")
+        shell("input keyevent " + " ".join(["67"] * max(10, len(value) + 6)))
+        time.sleep(0.4)
+        typ(value)
+        time.sleep(1.2)
+        nodes = dump()
+        if any(want in (n[0] or "").lower() or want in (n[1] or "").lower() for n in nodes):
+            return True
+        time.sleep(0.6)
+    return False
+
+def wait_for(pred, timeout: float = 20.0, poll: float = 1.0):
+    end = time.time() + timeout
+    nodes = []
+    while time.time() < end:
+        nodes = dump()
+        if pred(nodes):
+            return nodes
+        time.sleep(poll)
+    return nodes
+
+
+# ------------------------------------------------------------------ providers
+def fresh_number():
+    import subprocess as sub
+    for _ in range(3):
+        p = sub.run([sys.executable, str(ROOT / "scratch" / "tg_number_once.py"),
+                     BOT, SERVICE, COUNTRY],
+                    capture_output=True, text=True, timeout=600)
+        for line in (p.stdout or "").splitlines():
+            line = line.strip()
+            if line.startswith("{"):
+                n = json.loads(line)
+                return n["number"], n["full_number"]
+        time.sleep(5)
+    raise RuntimeError("could not get a number")
+
+
+def _fresh_number_inproc():
+    from tg_numbers import TgNumbers
+    tg = TgNumbers(session="all", bot="otpreciver", service="Instagram", country="Italy V1",
+                   mode="get", log=lambda m, **k: log("tg", msg=m))
+    try:
+        n = tg.get_number()
+    finally:
+        try:
+            tg.close()
+        except Exception:
+            pass
+    return n["number"], n["full_number"]
+
+
+def fresh_inbox() -> str:
+    from core.grabmail_api import create_inbox
+    return create_inbox()
+
+
+def email_code(email: str, timeout_s: int = 150) -> str:
+    from core.grabmail_api import list_messages
+    end = time.time() + timeout_s
+    while time.time() < end:
+        try:
+            msgs = list_messages(email)
+        except Exception:
+            msgs = []
+        for m in msgs:
+            blob = " ".join(str(v) for v in m.values())
+            if re.search(r"instagram|meta|facebook", blob, re.I):
+                codes = re.findall(r"\b(\d{6})\b", blob)
+                if codes:
+                    return codes[0]
+        time.sleep(2)
+    return ""
+
+
+# ------------------------------------------------------------------ flows
+def start_fresh() -> None:
+    m = re.search(r"(\d+)x(\d+)", shell("wm size") or "")
+    if m:
+        _scale(int(m.group(1)), int(m.group(2)))
+        log("screen", w=SCREEN["w"], h=SCREEN["h"])
+    shell(f"am force-stop {IG}")
+    shell(f"pm clear {IG}", timeout=90)
+    shell(f"am start -W -n {MAIN}", timeout=90)
+    wait_for(lambda n: has(n, "create new account") or has(n, "username, email"), timeout=40)
+
+
+def begin_phone_signup(number: str, email: str, full_number: str = "") -> str:
+    nodes = wait_for(lambda n: has_exact(n, "create new account"), timeout=30)
+    if not tap_exact(nodes, "create new account"):
+        return "no-create-button"
+    time.sleep(2.0)
+    nodes = wait_for(lambda n: has(n, "what's your mobile number"), timeout=30)
+    if not has(nodes, "what's your mobile number"):
+        return "no-phone-screen"
+    if not has_exact(nodes, "mobile number", field=1):
+        return "no-phone-field"
+    if not fill_desc("mobile number", number, verify=number.replace("+", "")[-6:]):
+        return "phone-fill-failed"
+    nodes = dump()
+    if not tap_node(nodes, "next"):
+        return "no-next"
+    # OTP screen (SMS or WhatsApp) -> switch to email confirmation
+    nodes = wait_for(lambda n: has(n, "confirmation code") or has(n, "didn’t get the code")
+                     or has(n, "didn't get the code") or has(n, "what's your email"), timeout=40)
+    if PREFER_SMS and (has(nodes, "confirmation code") or has(nodes, "didn’t get the code")):
+        log("otp: waiting for the provider code (sms/whatsapp)")
+        code = otp_from_provider(full_number, 130)
+        if code:
+            log("otp: got provider code", code=code)
+            submit_otp(nodes, code)
+            if has(wait_for(lambda n: has(n, "create a password") or has(n, "confirmation code"), 25),
+                   "create a password"):
+                return "ok"
+            log("otp: provider code rejected — falling back to email")
+            nodes = dump()
+    # Three different confirmation screens show up depending on the number:
+    #   A) "Enter the confirmation code" (SMS/WhatsApp)
+    #   B) "Confirm your account automatically with a phone call"  -> Try another way
+    #   C) "Send SMS to confirm your account" (callback SMS from the SIM)  -> Try another way
+    if has_exact(nodes, "log in") and has(nodes, "password"):
+        return "number-in-use"
+    if not has(nodes, "what's your email"):
+        if not has(nodes, "confirmation code"):
+            log("otp screen variant", what=" | ".join((n[0] or n[1])[:34] for n in nodes[:4]))
+        if tap_node(nodes, "try another way"):
+            time.sleep(1.8)
+            nodes = dump()
+            # the sheet's rows carry NO a11y text — blind-tap "Confirm by email"
+            if not tap_node(nodes, "confirm by email") and not has(nodes, "confirm by email"):
+                tap(540, 826)
+                time.sleep(2.0)
+                nodes = dump()
+        if not tap_node(nodes, "confirm by email"):
+            if tap_node(nodes, "didn’t get the code") or tap_node(nodes, "didn't get the code"):
+                time.sleep(1.6)
+                nodes = dump()
+            tap_node(nodes, "confirm by email")
+        time.sleep(2.0)
+        nodes = wait_for(lambda n: has(n, "what's your email"), timeout=20)
+    if not fill_desc("email,", email):
+        return "email-fill-failed"
+    if not tap_node(dump(), "next"):
+        return "no-email-next"
+    code = email_code(email)
+    if not code:
+        return "no-email-code"
+    nodes = wait_for(lambda n: has(n, "confirmation code"), timeout=40)
+    tap_node(nodes, "code input entry field", field=1) or tap(540, 548)
+    time.sleep(1.0)
+    typ(code)
+    time.sleep(1.0)
+    tap_node(dump(), "next")
+    return "ok"
+
+
+def otp_from_provider(full: str, timeout_s: float = 120.0) -> str:
+    """SMS/WhatsApp code for this number, fetched in its own process."""
+    import subprocess as sub
+    try:
+        p = sub.run([sys.executable, str(ROOT / "scratch" / "tg_wait_once.py"), full, str(timeout_s)],
+                    capture_output=True, text=True, timeout=timeout_s + 90)
+        for line in (p.stdout or "").splitlines():
+            line = line.strip()
+            if line.isdigit() and 4 <= len(line) <= 8:
+                return line
+    except Exception:
+        pass
+    return ""
+
+
+def submit_otp(nodes, code: str) -> None:
+    tap_node(nodes, "code input entry field", field=1) or tap(540, 548)
+    time.sleep(0.9)
+    shell("input keyevent 123")
+    shell("input keyevent " + " ".join(["67"] * 8))
+    typ(code)
+    time.sleep(0.9)
+    tap_node(dump(), "next")
+
+
+def set_password_birthday_name(username_hint: str) -> str:
+    nodes = wait_for(lambda n: has(n, "create a password"), timeout=40)
+    if not has(nodes, "create a password"):
+        return "no-password-screen"
+    fill_desc("password,", PW)
+    tap_node(dump(), "next")
+    nodes = wait_for(lambda n: has(n, "birthday"), timeout=40)
+    if not has(nodes, "birthday"):
+        return "no-birthday"
+    tap_node(nodes, "birthday (", field=1) or tap(540, 640)
+    time.sleep(2.0)
+    nodes = wait_for(lambda n: has(n, "set date"), timeout=15)
+    if has(nodes, "set date"):
+        # year wheel: middle row of the first column
+        tap(324, 1114)
+        time.sleep(1.0)
+        shell("input keyevent 123")
+        shell("input keyevent " + " ".join(["67"] * 6))
+        time.sleep(0.5)
+        typ(BIRTH_YEAR)
+        time.sleep(0.8)
+        shell("input keyevent 66")
+        time.sleep(1.5)
+        nodes = dump()
+        if has(nodes, "set date") and tap_node(nodes, "set", field=0):
+            time.sleep(1.5)
+    # after the picker: age-gate confirm, then the birthday page's own Next
+    for _ in range(8):
+        nodes = dump()
+        if has(nodes, "what's your name"):
+            break
+        if has(nodes, "ok") or has(nodes, "confirm") and not has(nodes, "birthday"):
+            tap_node(nodes, "ok") or tap_node(nodes, "confirm")
+        elif has(nodes, "birthday"):
+            tap_node(nodes, "next")
+        else:
+            break
+        time.sleep(1.8)
+    nodes = wait_for(lambda n: has(n, "what's your name"), timeout=20)
+    if not has(nodes, "what's your name"):
+        return "no-name-screen"
+    fill_desc("full name,", "Marco Rossi", verify="marco")
+    tap_node(dump(), "next")
+    nodes = wait_for(lambda n: has(n, "create a username"), timeout=30)
+    if not has(nodes, "create a username"):
+        return "no-username-screen"
+    fill_desc("username,", username_hint, verify=username_hint)
+    tap_node(dump(), "next")
+    nodes = wait_for(lambda n: has(n, "i agree") or has(n, "confirm you're human"), timeout=40)
+    if not has(nodes, "i agree"):
+        return "no-terms"
+    tap_node(nodes, "i agree")
+    return "ok"
+
+
+def finish_result(timeout: float = 45.0) -> str:
+    """captcha | feed | stuck:<marker>"""
+    end = time.time() + timeout
+    nodes = []
+    while time.time() < end:
+        nodes = dump()
+        if has(nodes, "confirm you're human", "confirm youre human"):
+            return "captcha"
+        if has(nodes, "feed_tab", field=2) or has(nodes, "allow instagram to access", "only get message",
+                                                "create a profile", "follow 5 or more", "add an email",
+                                                "see more of what you love"):
+            return "nux"
+        time.sleep(2)
+    marks = [n[0][:28] for n in nodes[:4]]
+    return "stuck:" + "|".join(marks)
+
+
+def walk_nux() -> str:
+    """Clear the 7 NUX screens (learned map) until the feed tab bar is visible."""
+    for _ in range(16):
+        nodes = dump()
+        if has(nodes, "feed_tab", field=2):
+            return "feed"
+        if has(nodes, "permission_allow_button", field=2):
+            if tap_node(nodes, "don't allow", "don’t allow", "deny"):
+                time.sleep(1.5)
+                continue
+        for label in ("not now", "decline optional cookies", "skip", "done"):
+            if tap_node(nodes, label):
+                time.sleep(1.6)
+                break
+        else:
+            if tap_node(nodes, "next") or tap_node(nodes, "turn on"):
+                time.sleep(1.6)
+            else:
+                time.sleep(1.5)
+    return "feed" if has(dump(), "feed_tab", field=2) else "no-feed"
+
+
+def run_attempt(i: int) -> dict:
+    rec = {"i": i, "ts": int(time.time())}
+    email = fresh_inbox()
+    start_fresh()
+    number, full = (FIXED_NUMBER, re.sub(r"\D", "", FIXED_NUMBER)) if FIXED_NUMBER else fresh_number()
+    rec.update(number=number, contact_email=email)
+    log(f"attempt {i}: number={number} email={email}")
+    step = begin_phone_signup(number, email, full)
+    rec["signup"] = step
+    if step != "ok":
+        log(f"attempt {i}: failed at signup", step=step)
+        rec["status"] = "fail:" + step
+        return rec
+    handle_hint = "marco.rossi." + str(random.randint(1000, 9999))
+    step = set_password_birthday_name(handle_hint)
+    rec["handle_hint"] = handle_hint
+    rec["form"] = step
+    if step != "ok":
+        log(f"attempt {i}: failed at form", step=step)
+        rec["status"] = "fail:" + step
+        return rec
+    res = finish_result()
+    rec["after_agree"] = res
+    if res == "captcha":
+        log(f"attempt {i}: HUMAN CHECK -> abandoning this number/profile")
+        rec["status"] = "captcha"
+        return rec
+    nux = walk_nux()
+    rec["nux"] = nux
+    rec["password"] = PW
+    handles = [n[0] for n in dump() if re.fullmatch(r"[a-z0-9._]{3,30}", n[0] or "")]
+    rec["handle_seen"] = handle_hint
+    rec["status"] = "landed" if nux == "feed" else "nux:" + nux
+    log(f"attempt {i}: {rec['status']}")
+    return rec
+
+
+def main() -> int:
+    global SERIAL, LOG_F, PREFER_SMS, FIXED_NUMBER, BOT, SERVICE, COUNTRY
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial", default=SERIAL)
+    ap.add_argument("--count", type=int, default=3)
+    ap.add_argument("--log", default=str(ROOT / "logs" / "ig_signup_loop.log"))
+    ap.add_argument("--prefer-sms", action="store_true", help="wait for the provider OTP before the email fallback")
+    ap.add_argument("--number", default="", help="use this +39 number instead of buying one")
+    ap.add_argument("--bot", default=BOT)
+    ap.add_argument("--service", default=SERVICE)
+    ap.add_argument("--country", default=COUNTRY)
+    a = ap.parse_args()
+    SERIAL = a.serial
+    PREFER_SMS = bool(a.prefer_sms)
+    BOT, SERVICE, COUNTRY = a.bot, a.service, a.country
+    log("source", bot=BOT, service=SERVICE, country=COUNTRY)
+    FIXED_NUMBER = (a.number or "").strip()
+    Path(a.log).parent.mkdir(parents=True, exist_ok=True)
+    LOG_F = open(a.log, "a", encoding="utf-8")
+    runs = []
+    for i in range(1, a.count + 1):
+        try:
+            rec = run_attempt(i)
+        except Exception as exc:  # noqa: BLE001
+            rec = {"i": i, "status": f"error:{type(exc).__name__}:{exc}"}
+            log(f"attempt {i} crashed", err=str(exc)[:120])
+        runs.append(rec)
+        cur = []
+        if OUT.exists():
+            try:
+                cur = json.loads(OUT.read_text())
+            except Exception:
+                cur = []
+        cur.append(rec)
+        OUT.parent.mkdir(parents=True, exist_ok=True)
+        OUT.write_text(json.dumps(cur, indent=2))
+        if rec.get("status") == "landed":
+            log("landed one — continuing loop as asked")
+    log("SUMMARY", landed=sum(1 for r in runs if r.get("status") == "landed"),
+        captcha=sum(1 for r in runs if r.get("status") == "captcha"),
+        fail=sum(1 for r in runs if str(r.get("status", "")).startswith("fail")))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

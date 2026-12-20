@@ -434,6 +434,18 @@ class EngineCaptchaMixin:
             page.wait_for_timeout(1000)
             cur_url = page.url or ""
 
+            # Meta's own checkpoint captcha (digits image + "Can't read this text?
+            # Hear this code") is NOT a Google reCAPTCHA — the Visual-AI extension
+            # can never solve it. Hand it straight back to _solve_captcha_ordered,
+            # which runs the RapidOCR ensemble on it, instead of burning the
+            # whole extension timeout every round.
+            try:
+                _b = (page.inner_text("body") or "").lower()
+                if "can't read this text" in _b or "hear this code" in _b:
+                    return False
+            except Exception:
+                pass
+
             # Check if reCAPTCHA anchor was verified (green checkmark)
             anchor, bframe = self._recaptcha_frames(page)
             if anchor is not None:

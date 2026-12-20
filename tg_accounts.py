@@ -460,7 +460,7 @@ class TGAccountManager:
             self.save()
             return dict(rec)
 
-    def acquire(self, timeout=None, bot=None, only_id=None):
+    def acquire(self, timeout=None, bot=None, only_id=None, allowed_ids=None):
         """Lease an idle, logged-in account (marks it busy). Waits if needed.
 
         Reclaims ``busy`` leases older than ``LEASE_TTL`` (dead-worker safety);
@@ -468,7 +468,13 @@ class TGAccountManager:
         Dashboard inspection holds (``lease_note`` ~ inspect, set by Scan QR /
         Open) are never leased and never reclaimed — two Chromiums on one
         profile dir corrupt both sessions.
+
+        ``allowed_ids`` restricts the fair-share LRU to a caller-selected set
+        (the dashboard "TG Pool" checkboxes). ``None`` = every eligible
+        profile; an empty collection = nothing eligible (never silently falls
+        back to all — that would use an account the operator unticked).
         """
+        allowed = None if allowed_ids is None else {str(x) for x in allowed_ids}
         with self._cv:
             end = None if timeout is None else time.time() + timeout
             while True:
@@ -549,6 +555,8 @@ class TGAccountManager:
                         # Optional HARD PIN (manual ops / one-shot tests): restrict the
                         # lease to a single profile id. None = normal fair-share LRU.
                         if only_id is not None and str(a.get("id")) != str(only_id):
+                            continue
+                        if allowed is not None and str(a.get("id")) not in allowed:
                             continue
                         # FLOOD-LIMITED accounts are not leasable. Telegram returns an
                         # absolute retry time, so a request inside that window cannot

@@ -131,6 +131,47 @@ class EngineSignupMixin:
             cleaned = cleaned.title()
         return cleaned
 
+    @staticmethod
+    def _dob_parts(dob_month, dob_day, dob_year):
+        """Normalize DOB to (month_en, month_sv, day, year, month_num).
+
+        dob_month arrives in TWO shapes: month NAME ("October", from
+        eng_mix_base._MONTHS) or month NUMBER ("10", from run_native_cycle).
+        Old code did int(dob_month) which throws for names -> month empty ->
+        picker keeps default October/2026 (0 years old) -> Next stays disabled
+        -> stuck on "Get started on Meta AI". Handle both.
+        """
+        import calendar as _cal
+        sv_months = ("", "januari", "februari", "mars", "april", "maj", "juni",
+                     "juli", "augusti", "september", "oktober", "november", "december")
+        month_en, month_sv, mi = "", "", 0
+        raw = str(dob_month or "").strip()
+        try:
+            mi = int(raw)
+            if 1 <= mi <= 12:
+                month_en = _cal.month_name[mi]
+                month_sv = sv_months[mi]
+        except Exception:
+            mi = 0
+        if not month_en:
+            low = raw.lower()
+            for i in range(1, 13):
+                if low == _cal.month_name[i].lower() or low == sv_months[i]:
+                    mi = i
+                    month_en = _cal.month_name[i]
+                    month_sv = sv_months[i]
+                    break
+            if not month_en and raw:
+                # unknown shape: pass through as-is (option match is tolerant)
+                month_en = raw
+                mi = 0
+        try:
+            day = str(int(str(dob_day)))
+        except Exception:
+            day = str(dob_day or "")
+        year = str(dob_year or "")
+        return month_en, month_sv, day, year, mi
+
     def _learned_meta_details(self, p) -> bool:
         """Drive the learned post-email screens by their exact controls.
 
@@ -139,7 +180,6 @@ class EngineSignupMixin:
         'Edit your Meta AI details': username is prefilled, Name is optional, Confirm.
         Returns True when at least one learned screen was handled.
         """
-        import calendar as _cal
         from engine import page_state as _ps
         handled = False
         for _ in range(8):
@@ -147,19 +187,11 @@ class EngineSignupMixin:
             if st == "get_started":
                 self.log('[🎂] Learned screen: "Get started on Meta AI" (birthday + password).')
                 try:
-                    sv_months = ("", "januari", "februari", "mars", "april", "maj", "juni",
-                                 "juli", "augusti", "september", "oktober", "november", "december")
-                    try:
-                        mi = int(self.dob_month)
-                        month = _cal.month_name[mi]
-                        month_local = sv_months[mi]
-                    except Exception:
-                        month, month_local = "", ""
-                    day = str(int(self.dob_day))
-                    year = str(self.dob_year)
+                    month, month_local, day, year, _mi = self._dob_parts(
+                        self.dob_month, self.dob_day, self.dob_year)
                     # Swedish EU combobox labels: "Välj dag / Välj månad / Välj år"
                     # (2026-10-16); option values are the bare day/year number and
-                    # the lowercase local month name ("oktober"). matching is
+                    # the month name ("October" / "oktober"). matching is
                     # tolerant (exact then substring) so wrapped labels like
                     # "Dag 16" / "År 1995" also resolve.
                     for combo_labels, value_candidates in (
@@ -172,6 +204,11 @@ class EngineSignupMixin:
                             c = p.get_by_role("combobox", name=lbl, exact=True).first
                             if c.count():
                                 cb = c
+                                break
+                            # non-exact fallback: wrapped labels ("Dag 16")
+                            c2 = p.get_by_role("combobox", name=lbl, exact=False).first
+                            if c2.count():
+                                cb = c2
                                 break
                         if cb is None or not cb.count():
                             continue
@@ -206,18 +243,91 @@ class EngineSignupMixin:
                                         break
                             except Exception:
                                 pass
-                    self.log(f'[🎂] DOB set: {month} {day} {year}')
-                    pw = p.get_by_role("textbox", name="Password", exact=True).first
-                    if not pw.count():
-                        pw = p.get_by_role("textbox", name="Lösenord", exact=True).first
-                    pw.fill(self.password, timeout=4000)
+                    # VERIFY the picker actually moved off the default (Year 2026
+                    # = 0 years old = Next disabled). Old code never checked, so a
+                    # missed year click left Next dead and the run stuck here.
+                    try:
+                        combo_txt = p.evaluate("""() => {
+                            const els = Array.from(document.querySelectorAll('div[role="combobox"]'));
+                            return els.map(e => (e.innerText || '').replace(/\\n/g, ' ').trim()).join(' | ');
+                        }""")
+                    except Exception:
+                        combo_txt = ""
+                    self.log(f'[🎂] DOB set: {month} {day} {year} [{combo_txt[:120]}]')
+                    if year and year not in str(combo_txt):
+                        self.log(f'[⚠️] DOB year {year} not in picker ({combo_txt[:80]}) — retrying, not clicking Next.')
+                        p.wait_for_timeout(1000)
+                        continue
+                    # Password lives on the SAME screen; Next stalls until filled.
+                    # get_by_role("textbox", "Password") misses the unlabeled
+                    # input[type=password], so use the robust shared helper.
+                    if hasattr(self, "_prefill_getstarted_password"):
+                        self._prefill_getstarted_password(p)
+                    else:
+                        try:
+                            pw = p.get_by_role("textbox", name="Password", exact=True).first
+                            if not pw.count():
+                                pw = p.get_by_role("textbox", name="Lösenord", exact=True).first
+                            if pw.count():
+                                pw.fill(self.password, timeout=4000)
+                        except Exception:
+                            pass
                     p.wait_for_timeout(300)
-                    nxt = p.get_by_role("button", name="Next", exact=True).first
-                    if not nxt.count():
-                        nxt = p.get_by_role("button", name="Nästa", exact=True).first
-                    nxt.click(timeout=6000)
-                    handled = True
-                    p.wait_for_timeout(2000)
+                    # This variant renders "Continue" (not "Next") + "Save login
+                    # info" checkbox. Old code only looked for Next/Nästa, found
+                    # nothing, and looped back into re-picking Day forever.
+                    # Dismiss any still-open listbox first: an open Day dropdown
+                    # overlaps Continue and swallows the click (see screenshot).
+                    try:
+                        p.keyboard.press("Escape")
+                        p.wait_for_timeout(300)
+                    except Exception:
+                        pass
+                    try:
+                        h = p.get_by_role("heading", name="Get started on Meta AI").first
+                        if h.count() and h.is_visible():
+                            h.click(timeout=2000)
+                            p.wait_for_timeout(300)
+                    except Exception:
+                        pass
+                    nxt = None
+                    for _bn, _ex in (("Continue", True), ("Fortsätt", True),
+                                     ("Next", True), ("Nästa", True),
+                                     ("Continue", False), ("Next", False)):
+                        try:
+                            cand = p.get_by_role("button", name=_bn, exact=_ex).first
+                            if cand.count() and cand.is_visible():
+                                nxt = cand
+                                break
+                        except Exception:
+                            continue
+                    if nxt is None:
+                        self.log('[⚠️] Continue/Next button not found on get_started screen.')
+                        p.wait_for_timeout(1000)
+                        continue
+                    try:
+                        nxt.click(timeout=6000)
+                    except Exception:
+                        try:
+                            nxt.evaluate("e => e.click()")
+                        except Exception:
+                            pass
+                    # VERIFY advance: old code blind-slept 2s and claimed handled
+                    # even when Next was a no-op (age 0). Poll classify instead.
+                    advanced = False
+                    for _w in range(10):
+                        p.wait_for_timeout(500)
+                        try:
+                            if _ps.classify(p) != "get_started":
+                                advanced = True
+                                break
+                        except Exception:
+                            break
+                    if advanced:
+                        handled = True
+                    else:
+                        self.log('[⚠️] Still on get_started after Next — will retry picker.')
+                        continue
                 except Exception as e:
                     self.log(f'[⚠️] Learned birthday/password screen failed: {e}')
                     break
@@ -510,6 +620,70 @@ class EngineSignupMixin:
         self._try_click(p, "Create new account", timeout=6000)
         p.wait_for_timeout(2000)
 
+        # Country/risk UI variant (verified live 2026-12-19 on a US residential
+        # exit): after Continue Meta renders an interstitial instead of the
+        # DOB+password form —
+        #   "Create a Meta Account
+        #    We can't find a Meta Account for <email> ...
+        #    [Get started] [I already have an account]"
+        # Press the forward CTA (localized) while no form fields exist yet.
+        for _inter in range(4):
+            try:
+                _b = (p.inner_text("body") or "").lower()
+                _has_form = any(k in _b for k in (
+                    "date of birth", "select day", "födelsedatum",
+                    "first name", "surname", "new password", "password",
+                    "lösenord", "confirmation code", "bekräftelsekod",
+                    "edit your meta", "we'll create your meta account",
+                ))
+                _is_interstitial = any(k in _b for k in (
+                    "can't find a meta account", "can’t find a meta account",
+                    "couldn't find a meta account", "couldn’t find a meta account",
+                    "create a meta account", "create a new meta account",
+                    "create a new meta ai account", "find your account",
+                    "hitta ditt konto", "kunde inte hitta",
+                ))
+                if _is_interstitial and not _has_form:
+                    self.log('[🌐] Meta account-creation interstitial — pressing its forward CTA…')
+                    _clicked = False
+                    for _lbl in (
+                        "Get started", "Get Started", "Create a new Meta Account",
+                        "Create new Meta Account", "Create a new account", "Create new account",
+                        "Kom igång", "Skapa konto", "Skapa nytt konto",
+                        "Continuar", "Commencer", "Loslegen", "Inizia", "Começar",
+                        "Comenzar", "Weiter",
+                    ):
+                        if self._try_click(p, _lbl, timeout=2500):
+                            _clicked = True
+                            break
+                    if not _clicked:
+                        try:
+                            clicked = p.evaluate("""() => {
+                                const vis = e => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
+                                    return r.width > 2 && r.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+                                const els = [...document.querySelectorAll('button, div[role="button"], a')].filter(vis);
+                                const want = ['get started', 'create a new', 'create account', 'continue'];
+                                for (const w of want) {
+                                    for (const el of els) {
+                                        const t = (el.innerText || '').trim().toLowerCase();
+                                        if (t && t.length < 40 && t.includes(w) && !/instagram|facebook/.test(t)) {
+                                            el.click(); return true;
+                                        }
+                                    }
+                                }
+                                return false;
+                            }""")
+                            _clicked = bool(clicked)
+                        except Exception:
+                            pass
+                    if not _clicked:
+                        break
+                    p.wait_for_timeout(2500)
+                    continue
+            except Exception:
+                pass
+            break
+
         # Fail fast: after the email step Meta must render the next screen.
         # Throttled IPs hang here on a blank spinner; abort now instead of
         # sleepwalking through name/DOB/password into a doomed code wait.
@@ -582,42 +756,36 @@ class EngineSignupMixin:
             # Date of birth
             if self._try_wait_combo(p, "Select day", timeout=15000) or self._try_wait_combo(p, "Välj dag", timeout=6000):
                 self.log(f'[🎂] DOB: {self.dob_year}-{self.dob_month}-{self.dob_day}')
-                sv_months = ("", "januari", "februari", "mars", "april", "maj", "juni",
-                             "juli", "augusti", "september", "oktober", "november", "december")
-                import calendar as _cal2
-                try:
-                    _mi = int(self.dob_month)
-                    _month_en = _cal2.month_name[_mi]
-                except Exception:
-                    _mi, _month_en = 1, ""
-                _month_sv = sv_months[_mi] if _mi else ""
+                _month_en, _month_sv, _dob_day, _dob_year, _mi = self._dob_parts(
+                    self.dob_month, self.dob_day, self.dob_year)
                 for _attempt in range(3):
                     try:
-                        # English UI uses word months; Swedish EU uses the local
-                        # lowercase name ("oktober"); some variants are numeric.
-                        self._combo(p, "day", self.dob_day)
-                        self._combo(p, "dag", self.dob_day)
+                        # English UI uses word months ("October"); Swedish EU uses
+                        # the local name ("oktober"). _dob_parts handles both
+                        # numeric ("10") and name ("October") inputs.
+                        self._combo(p, "day", _dob_day)
+                        self._combo(p, "dag", _dob_day)
                         if _month_en:
-                            self._combo(p, "month", _month_en.lower())
-                        self._combo(p, "månad", _month_sv)
-                        if _mi:
-                            self._combo(p, "month", str(_mi))
-                        self._combo(p, "year", self.dob_year)
-                        self._combo(p, "år", self.dob_year)
+                            self._combo(p, "month", _month_en)
+                        if _month_sv and _month_sv != _month_en.lower():
+                            self._combo(p, "månad", _month_sv)
+                        if _dob_year:
+                            self._combo(p, "year", _dob_year)
+                            self._combo(p, "år", _dob_year)
                     except Exception as exc:
                         self.log(f'[⚠️] DOB: {exc}')
                     y_text = p.evaluate("""() => {
                         const el = document.querySelector('div[role="combobox"][aria-label*="year" i], div[role="combobox"][aria-label*="år"]');
                         return el ? (el.innerText || '') : '';
                     }""")
-                    if self.dob_year in y_text or ("2026" not in y_text and len(y_text) > 0):
+                    if _dob_year and _dob_year in y_text:
                         self.log(f'[🎂] DOB confirmed: {y_text.replace(chr(10), " ")}')
                         break
                     p.wait_for_timeout(1000)
                 # New "Get started" funnel: password lives on the SAME screen and
-                # Next goes nowhere until it is filled — pre-fill before advancing.
+                # Continue/Next goes nowhere until it is filled — pre-fill before advancing.
                 self._prefill_getstarted_password(p)
-                self._advance(p, ["Next", "Nästa"], "combobox", "Select day")
+                self._advance(p, ["Continue", "Next", "Fortsätt", "Nästa"], "combobox", "Select day")
                 p.wait_for_timeout(2000)
 
             # Password (mobile "New password"; desktop "Password";
@@ -993,4 +1161,3 @@ class EngineSignupMixin:
                 self.log('[✔] No checkpoint visible yet — the checkpoint pass will drive human verification + selfie.')
         except Exception as exc:
             self.log(f'[⚠️] Meta checkpoint step: {exc}')
-

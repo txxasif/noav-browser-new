@@ -324,6 +324,7 @@ SYNC_ROOT_FILES = [
     "mtproto_client.py",    # low-level Telethon client/session/login helpers
     "mtproto_pool.py",      # pooled warm-worker wrapper (MtprotoPooledBot)
     "run_native_cycle.py",  # one-shot Taskly 2FA native cycle (lease -> bot email+code -> IG signup -> register)
+    "insta2fa_worker.py",   # Create Insta 2FA workspace: parallel native IG signup + bot-code 2FA + register
     "run_pool_2fa_cycle.py",  # one-shot Taskly 2FA POOL DRAIN (reuse pooled IG acct: rename + 2FA + register)
     "run_paygo_pool_2fa_cycle.py",  # one-shot PayGo 2FA POOL DRAIN (same-to-same as Taskly pool, bot paygo)
     "run_fastpay_pool_cycle.py",  # one-shot FastPay 2FA POOL DRAIN (reuse pooled IG acct: rename + 2FA + password + Confirm)
@@ -1286,4 +1287,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

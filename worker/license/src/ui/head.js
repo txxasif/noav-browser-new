@@ -29,13 +29,32 @@ export function headHtml() {
     };
   </script>
   <style>
-    body { background-color: #07090e; color: #f1f5f9; font-family: 'Plus Jakarta Sans', sans-serif; }
-    .glass-card { background: rgba(17, 23, 34, 0.75); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.08); }
-    .glow-effect { box-shadow: 0 0 35px -5px rgba(99, 102, 241, 0.25); }
+    :root {
+      --bg-shell: #090C10;
+      --bg-canvas: #0D1117;
+      --bg-panel: #12171F;
+      --bg-modal: #161B22;
+      --border-subtle: #21262D;
+      --border-hover: #30363D;
+      --text-primary: #F0F6FC;
+      --text-secondary: #8B949E;
+      --accent-primary: #6366F1;
+      --accent-hover: #4F46E5;
+    }
+    body { background-color: var(--bg-shell); color: var(--text-primary); font-family: 'Plus Jakarta Sans', sans-serif; }
+    .glass-card { background-color: var(--bg-panel); border: 1px solid var(--border-subtle); }
+    .surface-canvas { background-color: var(--bg-canvas); border: 1px solid var(--border-subtle); }
+    .surface-modal { background-color: var(--bg-modal); border: 1px solid var(--border-hover); }
+    .glow-effect { box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.55); }
     .table-row-hover:hover { background-color: rgba(255, 255, 255, 0.03); }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    *:focus-visible { outline: 2px solid #818CF8; outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
     .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-    .custom-scrollbar::-webkit-scrollbar-track { background: #0c1017; }
-    .custom-scrollbar::-webkit-scrollbar-thumb { background: #232f48; border-radius: 9999px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: var(--bg-canvas); }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border-hover); border-radius: 9999px; }
     .hidden { display: none !important; }
     .paid-txt { color: #34d399; font-weight: 700; }
     .unpaid-txt { color: #f87171; font-weight: 700; }
@@ -59,9 +78,8 @@ export function headHtml() {
   <div id="toastContainer" class="fixed top-6 right-6 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- 1. LOGIN SCREEN -->
-  <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
-    <div class="glass-card glow-effect w-full max-w-md p-8 rounded-2xl border border-white/10 relative overflow-hidden">
-      <div class="absolute -top-24 -right-24 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none"></div>
+  <div id="loginView" class="min-h-screen flex items-center justify-center p-4" style="background:var(--bg-shell);">
+    <div class="glass-card glow-effect w-full max-w-md p-8 rounded-2xl relative overflow-hidden">
       <div class="text-center mb-8">
         <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 mb-4 shadow-inner">
           <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>

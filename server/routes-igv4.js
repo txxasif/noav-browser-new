@@ -131,14 +131,12 @@ module.exports = function handleIgV4(req, res, urlObj, pathname, ctx) {
       if (opts.bot) args.push('--bot', String(opts.bot));
       if (opts.country) {
         args.push('--country', String(opts.country));       // FR / IT for the OTP-receiver bot
-        args.push('--proxy-country', String(opts.country)); // keep the exit in the same country
       }
       if (opts.signupProxy && opts.signupProxy !== 'off') {
         args.push('--signup-proxy', String(opts.signupProxy));
-        // the proxy exit must follow the number's country — `--proxy-country IT` used to be pushed
-        // unconditionally here and argparse keeps the LAST value, so "OTP Reciver — France" was
-        // silently running FR numbers through an IT exit.
-        if (!opts.country) args.push('--proxy-country', 'IT');
+        const pcc = String(opts.proxyCountry || opts.country || 'IT').trim().toUpperCase();
+        if (/^[A-Z]{2}$/.test(pcc)) args.push('--proxy-country', pcc);
+        else args.push('--proxy-country', 'IT');
       }
       // Meta/IG parity: the run keeps cycling passes until Stop or the target is reached.
       if (opts.forever !== false) args.push('--forever');

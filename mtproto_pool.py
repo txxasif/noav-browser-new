@@ -173,7 +173,23 @@ class MtprotoPooledBot:
             _open_s = float(os.environ.get("MTPROTO_OPEN_TIMEOUT_SEC", "60") or 60)
         except (TypeError, ValueError):
             _open_s = 60.0
-        _limit = _open_s if cmd == "open" else 180.0
+        if cmd == "open":
+            _limit = _open_s
+        elif cmd == "request_extra_email_code":
+            # The bot itself may take ~2 minutes to answer an extra-code
+            # request. The old flat 180 s pool limit was SHORTER than the
+            # command's 190 s internal wait, so slow-but-normal mailbox
+            # answers always surfaced as "MTProto bot thread hung on
+            # 'request_extra_email_code' (180s)" while the owner thread kept
+            # waiting and its reply became an orphan. Keep a real margin
+            # above the caller's timeout instead of a false hang.
+            try:
+                _inner = float(kwargs.get("timeout", 150.0) or 150.0)
+            except (TypeError, ValueError):
+                _inner = 150.0
+            _limit = max(210.0, _inner + 60.0)
+        else:
+            _limit = 180.0
         deadline = time.time() + _limit
         while True:
             try:
@@ -236,6 +252,10 @@ class MtprotoPooledBot:
 
     def request_email_code(self, timeout=45.0):
         return self._call("request_email_code", timeout=timeout)
+
+    def request_extra_email_code(self, timeout=150.0):
+        """Ask the bot for its 2FA email code (Accounts Center challenge)."""
+        return self._call("request_extra_email_code", timeout=timeout)
 
     def press_get_code(self, wait=6.0):
         return self._call("press_get_code", wait=wait)

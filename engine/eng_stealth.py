@@ -75,13 +75,16 @@ def is_mobile_identity(ident: dict) -> bool:
 
 
 def client_hint_headers(ident: dict) -> dict:
-    """Full, *consistent* client-hint set. A UA without these is a Chromium-only tell."""
+    """Full, *consistent* client-hint set with spec-valid fullVersionList."""
     if is_mobile_identity(ident):
         major = str(ident.get("major") or "151")
+        full_ver = str(ident.get("full_version") or f"{major}.0.0.0")
         model = str(ident.get("model") or "SM-S918B")
         android = str(ident.get("android_version") or "14")
         ch_ua = ident.get("ch_ua") or (f'"Not=A?Brand";v="99", "Chromium";v="{major}", '
                                        f'"Google Chrome";v="{major}"')
+        ch_full_list = (f'"Not=A?Brand";v="99.0.0.0", "Chromium";v="{full_ver}", '
+                        f'"Google Chrome";v="{full_ver}"')
         return {
             "sec-ch-ua": ch_ua,
             "sec-ch-ua-mobile": "?1",                    # <- the whole point
@@ -90,15 +93,17 @@ def client_hint_headers(ident: dict) -> dict:
             "sec-ch-ua-arch": '""',
             "sec-ch-ua-bitness": '""',
             "sec-ch-ua-model": f'"{model}"',
-            "sec-ch-ua-full-version": f'"{major}.0.0.0"',
-            "sec-ch-ua-full-version-list": ch_ua,
+            "sec-ch-ua-full-version": f'"{full_ver}"',
+            "sec-ch-ua-full-version-list": ch_full_list,
             "accept-language": "en-US,en;q=0.9",
         }
     os_key = _os_key(ident)
     major = str(ident.get("major") or "140")
+    full_ver = str(ident.get("full_version") or f"{major}.0.0.0")
     plat = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}[os_key]
     ver = {"windows": "15.0.0", "macos": "14.6.1", "linux": "6.5.0"}[os_key]
     ch_ua = ident.get("ch_ua") or f'"Not=A?Brand";v="99", "Chromium";v="{major}", "Google Chrome";v="{major}"'
+    ch_full_list = f'"Not=A?Brand";v="99.0.0.0", "Chromium";v="{full_ver}", "Google Chrome";v="{full_ver}"'
     return {
         "sec-ch-ua": ch_ua,
         "sec-ch-ua-mobile": "?0",
@@ -107,8 +112,8 @@ def client_hint_headers(ident: dict) -> dict:
         "sec-ch-ua-arch": '"x86"' if os_key == "windows" else '"arm"' if os_key == "macos" else '"x86"',
         "sec-ch-ua-bitness": '"64"',
         "sec-ch-ua-model": '""',
-        "sec-ch-ua-full-version": f'"{major}.0.0.0"',
-        "sec-ch-ua-full-version-list": ch_ua,
+        "sec-ch-ua-full-version": f'"{full_ver}"',
+        "sec-ch-ua-full-version-list": ch_full_list,
         "accept-language": "en-US,en;q=0.9",
     }
 
@@ -181,26 +186,45 @@ _TEMPLATE = r"""
   def(Navigator.prototype, 'maxTouchPoints', CFG.maxTouch);
   def(Navigator.prototype, 'languages', ['en-US', 'en']);
   def(Navigator.prototype, 'language', 'en-US');
-  def(Navigator.prototype, 'pdfViewerEnabled', true);
+  def(Navigator.prototype, 'pdfViewerEnabled', !CFG.mobile);
   def(Navigator.prototype, 'doNotTrack', null);
 
-  const mkPlugin = (name, filename, desc) => {
-    const p = Object.create(Plugin.prototype);
-    def(p, 'name', name); def(p, 'filename', filename); def(p, 'description', desc); def(p, 'length', 1);
-    return p;
-  };
-  const plugins = [
-    mkPlugin('PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
-    mkPlugin('Chrome PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
-    mkPlugin('Chromium PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
-  ];
-  def(Navigator.prototype, 'plugins', plugins);
-  def(Navigator.prototype, 'mimeTypes', []);
-  try {
-    Object.defineProperty(Navigator.prototype.plugins, 'item', { value: patch(() => null, 'item'), configurable: true });
-    Object.defineProperty(Navigator.prototype.plugins, 'namedItem', { value: patch(() => null, 'namedItem'), configurable: true });
-    Object.defineProperty(Navigator.prototype.plugins, 'refresh', { value: patch(() => {}, 'refresh'), configurable: true });
-  } catch (e) {}
+  if (CFG.mobile) {
+    // Real Android Chrome has NO desktop PDF viewer plugins
+    try {
+      const emptyP = Object.create(PluginArray.prototype);
+      Object.defineProperty(emptyP, 'length', { get: patch(() => 0, 'get length'), enumerable: true });
+      Object.defineProperty(emptyP, 'item', { value: patch(() => null, 'item') });
+      Object.defineProperty(emptyP, 'namedItem', { value: patch(() => null, 'namedItem') });
+      Object.defineProperty(emptyP, 'refresh', { value: patch(() => {}, 'refresh') });
+      Object.defineProperty(emptyP, Symbol.iterator, { value: patch(function* () {}, '[Symbol.iterator]') });
+      def(Navigator.prototype, 'plugins', emptyP);
+      const emptyM = Object.create(MimeTypeArray.prototype);
+      Object.defineProperty(emptyM, 'length', { get: patch(() => 0, 'get length'), enumerable: true });
+      Object.defineProperty(emptyM, 'item', { value: patch(() => null, 'item') });
+      Object.defineProperty(emptyM, 'namedItem', { value: patch(() => null, 'namedItem') });
+      Object.defineProperty(emptyM, Symbol.iterator, { value: patch(function* () {}, '[Symbol.iterator]') });
+      def(Navigator.prototype, 'mimeTypes', emptyM);
+    } catch (e) {}
+  } else {
+    const mkPlugin = (name, filename, desc) => {
+      const p = Object.create(Plugin.prototype);
+      def(p, 'name', name); def(p, 'filename', filename); def(p, 'description', desc); def(p, 'length', 1);
+      return p;
+    };
+    const plugins = [
+      mkPlugin('PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
+      mkPlugin('Chrome PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
+      mkPlugin('Chromium PDF Viewer', 'internal-pdf-viewer', 'Portable Document Format'),
+    ];
+    def(Navigator.prototype, 'plugins', plugins);
+    def(Navigator.prototype, 'mimeTypes', []);
+    try {
+      Object.defineProperty(Navigator.prototype.plugins, 'item', { value: patch(() => null, 'item'), configurable: true });
+      Object.defineProperty(Navigator.prototype.plugins, 'namedItem', { value: patch(() => null, 'namedItem'), configurable: true });
+      Object.defineProperty(Navigator.prototype.plugins, 'refresh', { value: patch(() => {}, 'refresh'), configurable: true });
+    } catch (e) {}
+  }
 
   // ---- userAgentData (high-entropy hints must match the headers) ------------
   const uaData = {
@@ -233,30 +257,100 @@ _TEMPLATE = r"""
   def(window, 'outerWidth', CFG.width);
   def(window, 'outerHeight', CFG.height);
 
-  // ---- WebGL (SwiftShader is the single biggest headless tell) --------------
+  // ---- WebGL (mobile GPU caps + strip desktop-only S3TC/BPTC extensions) ----
+  const DESKTOP_ONLY_EXTS = new Set([
+    'WEBGL_compressed_texture_s3tc', 'WEBGL_compressed_texture_s3tc_srgb',
+    'EXT_texture_compression_bptc', 'EXT_texture_compression_rgtc',
+    'WEBGL_compressed_texture_pvrtc', 'WEBKIT_WEBGL_compressed_texture_s3tc',
+  ]);
   const wrapGL = (proto) => {
     if (!proto) return;
     const orig = proto.getParameter;
     proto.getParameter = patch(function (p) {
-      if (p === 37445) return CFG.gpuVendor;      // UNMASKED_VENDOR_WEBGL
-      if (p === 37446) return CFG.gpuRenderer;    // UNMASKED_RENDERER_WEBGL
-      if (p === 7936) return CFG.gpuVendor;       // VENDOR
-      if (p === 7937) return CFG.gpuRenderer;     // RENDERER
+      if (p === 37445 || p === 7936) return CFG.gpuVendor;
+      if (p === 37446 || p === 7937) return CFG.gpuRenderer;
+      if (CFG.mobile && (p === 3379 || p === 34024 || p === 34076)) return 16384;
+      if (CFG.mobile && p === 3386) return new Int32Array([16384, 16384]);
       return orig.apply(this, arguments);
     }, 'getParameter');
+    if (CFG.mobile && proto.getSupportedExtensions) {
+      const origExts = proto.getSupportedExtensions;
+      proto.getSupportedExtensions = patch(function () {
+        const l = origExts.apply(this, arguments);
+        return Array.isArray(l) ? l.filter(x => !DESKTOP_ONLY_EXTS.has(x)) : l;
+      }, 'getSupportedExtensions');
+    }
+    if (CFG.mobile && proto.getExtension) {
+      const origExt = proto.getExtension;
+      proto.getExtension = patch(function (name) {
+        if (DESKTOP_ONLY_EXTS.has(String(name || ''))) return null;
+        return origExt.apply(this, arguments);
+      }, 'getExtension');
+    }
   };
   wrapGL(window.WebGLRenderingContext && WebGLRenderingContext.prototype);
   wrapGL(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype);
 
-  // ---- canvas + audio: stable per-profile noise ----------------------------
+  // ---- Synchronous about:blank iframe guard (stops iframe prototype bypass) -
+  if (CFG.mobile) {
+    const seenWin = new WeakSet();
+    seenWin.add(window);
+    const patchIframeWin = (w) => {
+      try {
+        if (!w || seenWin.has(w)) return;
+        seenWin.add(w);
+        if (w.Navigator && w.Navigator.prototype) {
+          def(w.Navigator.prototype, 'webdriver', false);
+          def(w.Navigator.prototype, 'platform', CFG.platform);
+          def(w.Navigator.prototype, 'pdfViewerEnabled', false);
+          try {
+            const ep = Object.create(w.PluginArray.prototype);
+            Object.defineProperty(ep, 'length', { get: () => 0, enumerable: true });
+            def(w.Navigator.prototype, 'plugins', ep);
+          } catch (_) {}
+        }
+        wrapGL(w.WebGLRenderingContext && w.WebGLRenderingContext.prototype);
+        wrapGL(w.WebGL2RenderingContext && w.WebGL2RenderingContext.prototype);
+      } catch (_) {}
+    };
+    try {
+      const cwDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+      if (cwDesc && cwDesc.get) {
+        Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+          get: patch(function () { const w = cwDesc.get.call(this); patchIframeWin(w); return w; }, 'get contentWindow'),
+          configurable: true, enumerable: true,
+        });
+      }
+    } catch (_) {}
+  }
+
+  // ---- canvas + audio: DOUBLE-READ-STABLE deterministic per-profile noise ---
+  const hashBit = (seed, idx) => {
+    let x = (seed ^ Math.imul(idx + 1, 2654435761)) >>> 0;
+    x = Math.imul(x ^ (x >>> 16), 2246822507) >>> 0;
+    x = Math.imul(x ^ (x >>> 13), 3266489909) >>> 0;
+    return ((x ^ (x >>> 16)) >>> 0) & 1;
+  };
   const cToDataURL = HTMLCanvasElement.prototype.toDataURL;
   HTMLCanvasElement.prototype.toDataURL = patch(function () {
     try {
-      const ctx = this.getContext('2d');
-      if (ctx && this.width > 16 && this.height > 16) {
-        const d = ctx.getImageData(0, 0, Math.min(16, this.width), Math.min(16, this.height));
-        for (let i = 0; i < d.data.length; i += 4) d.data[i] = (d.data[i] + (rnd() < 0.5 ? 1 : 0)) & 255;
-        ctx.putImageData(d, 0, 0);
+      const w = this.width, h = this.height;
+      if (w > 16 && h > 16 && w <= 2048 && h <= 2048) {
+        const clone = document.createElement('canvas');
+        clone.width = w; clone.height = h;
+        const cctx = clone.getContext('2d');
+        if (cctx) {
+          cctx.drawImage(this, 0, 0);
+          const d = cctx.getImageData(0, 0, Math.min(16, w), Math.min(16, h));
+          for (let i = 0; i < d.data.length; i += 4) {
+            if (d.data[i + 3] > 0) {
+              const delta = hashBit(CFG.seed, i);
+              d.data[i] = d.data[i] < 255 ? d.data[i] + delta : d.data[i] - delta;
+            }
+          }
+          cctx.putImageData(d, 0, 0);
+          return cToDataURL.apply(clone, arguments);
+        }
       }
     } catch (e) {}
     return cToDataURL.apply(this, arguments);
@@ -264,14 +358,22 @@ _TEMPLATE = r"""
   const gID = CanvasRenderingContext2D.prototype.getImageData;
   CanvasRenderingContext2D.prototype.getImageData = patch(function () {
     const out = gID.apply(this, arguments);
-    try { for (let i = 0; i < out.data.length; i += 4) out.data[i] = (out.data[i] + (rnd() < 0.3 ? 1 : 0)) & 255; } catch (e) {}
+    try {
+      const lim = Math.min(out.data.length, 16 * 16 * 4);
+      for (let i = 0; i < lim; i += 4) {
+        if (out.data[i + 3] > 0) {
+          const delta = hashBit(CFG.seed, i);
+          out.data[i] = out.data[i] < 255 ? out.data[i] + delta : out.data[i] - delta;
+        }
+      }
+    } catch (e) {}
     return out;
   }, 'getImageData');
   if (window.AnalyserNode) {
     const gFD = AnalyserNode.prototype.getFloatFrequencyData;
     AnalyserNode.prototype.getFloatFrequencyData = patch(function (arr) {
       gFD.apply(this, arguments);
-      try { for (let i = 0; i < arr.length; i++) arr[i] += (rnd() - 0.5) * 1e-4; } catch (e) {}
+      try { for (let i = 0; i < Math.min(arr.length, 128); i++) arr[i] += (hashBit(CFG.seed, i) ? 1 : -1) * 1e-4; } catch (e) {}
       return arr;
     }, 'getFloatFrequencyData');
   }
@@ -286,6 +388,14 @@ _TEMPLATE = r"""
   }
   if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
     navigator.mediaDevices.enumerateDevices = patch(function () {
+      if (CFG.mobile) {
+        // Real Android Chrome returns empty device labels before permission (never Realtek/USB webcam)
+        return Promise.resolve([
+          { deviceId: '', kind: 'audioinput', label: '', groupId: '' },
+          { deviceId: '', kind: 'videoinput', label: '', groupId: '' },
+          { deviceId: '', kind: 'audiooutput', label: '', groupId: '' },
+        ]);
+      }
       return Promise.resolve([
         { deviceId: 'default', kind: 'audioinput', label: 'Default - Microphone (Realtek(R) Audio)', groupId: 'g1' },
         { deviceId: 'default', kind: 'audiooutput', label: 'Default - Speakers (Realtek(R) Audio)', groupId: 'g1' },
@@ -294,7 +404,8 @@ _TEMPLATE = r"""
     }, 'enumerateDevices');
   }
   if (window.speechSynthesis) {
-    speechSynthesis.getVoices = patch(() => CFG.voices.map(v => ({ name: v, lang: 'en-US', default: false, localService: true, voiceURI: v })), 'getVoices');
+    const vList = CFG.mobile ? ['Google US English'] : CFG.voices;
+    speechSynthesis.getVoices = patch(() => vList.map((v, idx) => ({ name: v, lang: 'en-US', default: idx === 0, localService: true, voiceURI: v })), 'getVoices');
   }
 
   // ---- chrome object + connection + battery --------------------------------

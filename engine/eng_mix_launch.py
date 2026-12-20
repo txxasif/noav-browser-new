@@ -215,6 +215,17 @@ def _install_quiet_asyncio_handler() -> None:
 
 class EngineLaunchMixin:
     def _launch(self):
+        # Android Web Engine backend (default). Set META_BROWSER_ENGINE=classic
+        # to restore the legacy Playwright launcher below.
+        try:
+            from .eng_awe_launch import awe_engine_enabled, launch_awe
+        except Exception:  # top-level `import run` / direct sys.path import
+            try:
+                from eng_awe_launch import awe_engine_enabled, launch_awe
+            except Exception:
+                awe_engine_enabled = None
+        if awe_engine_enabled is not None and awe_engine_enabled():
+            return launch_awe(self)
         w = self.w
         # Fresh profile per run (new account each time), but persistent/warm for
         # the duration of the run. Override with NOVA_PROFILE_DIR/INSTA_PROFILE_DIR.
@@ -583,46 +594,19 @@ class EngineLaunchMixin:
             ignore_default_args=["--enable-automation"],
         )
         if pc_mode:
-            # Keep the HTTP Client Hints and JS-visible navigator contract in
-            # the same profile.  The major version follows the real bundled
-            # Chromium; never pin an old Chrome number against a newer binary.
-            _major = (self._chrome_full or "124.0.0.0").split(".")[0]
-            # A 393x852 touch viewport MUST carry the full mobile client-hint set.
-            # Three hints (ua/mobile/platform) left platform-version, model and
-            # arch/bitness at Chromium's desktop defaults — the server compares
-            # them against the UA and the viewport width, and they disagreed.
-            _hints = {
-                "Accept-Language": "en-US,en;q=0.9",
-                "sec-ch-ua": f'"Not=A?Brand";v="99", "Chromium";v="{_major}", "Google Chrome";v="{_major}"',
-                "sec-ch-ua-mobile": "?1",
-                "sec-ch-ua-platform": '"Android"',
-                "sec-ch-ua-platform-version": f'"{((self._device_ident or {}).get("android_version") or "14")}.0.0"',
-                "sec-ch-ua-model": f'"{((self._device_ident or {}).get("model") or "SM-S918B")}"',
-                "sec-ch-ua-arch": '""',
-                "sec-ch-ua-bitness": '""',
-                "sec-ch-ua-full-version": f'"{self._chrome_full or ("%s.0.0.0" % _major)}"',
-                "sec-ch-ua-full-version-list": f'"Not=A?Brand";v="99", "Chromium";v="{_major}", "Google Chrome";v="{_major}"',
-            }
-            try:
-                from .eng_stealth import client_hint_headers as _ch
-            except Exception:                                        # noqa: BLE001
-                try:
-                    from eng_stealth import client_hint_headers as _ch
-                except Exception:                                    # noqa: BLE001
-                    _ch = None
-            if _ch and self._device_ident:
-                _extra = {"major": _major, "is_mobile": True,
-                          "model": self._device_ident.get("model"),
-                          "android_version": self._device_ident.get("android_version"),
-                          "ua": ua, "platform": platform}
-                _hints.update(_ch(_extra))
+            # Keep Accept-Language clean via extra_http_headers; Sec-CH-UA-*
+            # Client Hints are now set natively via CDP Emulation.setUserAgentOverride
+            # (below) so high-entropy hints are ONLY sent after Accept-CH (zero CORS
+            # breakage and zero unsolicited-header bot tells).
             launch_kwargs.update(
                 screen={"width": viewport["width"], "height": viewport["height"]},
                 locale="en-US",
                 timezone_id=(self._device_ident or {}).get("timezone") or "America/New_York",
                 color_scheme="light",
-                extra_http_headers=_hints,
+                extra_http_headers={"Accept-Language": "en-US,en;q=0.9"},
             )
+            # Also pass --user-agent on CLI so ServiceWorkerGlobalScope never leaks HeadlessChrome
+            launch_kwargs["args"] = list(launch_kwargs["args"]) + [f"--user-agent={ua}"]
         # Nova parity (visible runs): Nova opens a plain Chrome window sized
         # 400x820 with --touch-events and scale 1.0 — no CDP device-metrics
         # emulation. Playwright viewport/is_mobile/device_scale_factor is what
@@ -831,6 +815,46 @@ class EngineLaunchMixin:
             pass
         self.page = w.context.pages[0] if w.context.pages else w.context.new_page()
         w.page = self.page
+        # Native CDP Client Hints & Hardware Concurrency override (Paradigm A+ parity)
+        if pc_mode and self.is_mobile:
+            try:
+                _cdp = w.context.new_cdp_session(self.page)
+                _full = self._chrome_full or "130.0.0.0"
+                _maj = _full.split(".")[0]
+                _ident = getattr(self, "_device_ident", None) or {}
+                _cdp.send("Emulation.setUserAgentOverride", {
+                    "userAgent": ua,
+                    "acceptLanguage": "en-US,en;q=0.9",
+                    "platform": _ident.get("platform", "Linux armv8l"),
+                    "userAgentMetadata": {
+                        "brands": [
+                            {"brand": "Not(A:Brand", "version": "99"},
+                            {"brand": "Chromium", "version": _maj},
+                            {"brand": "Google Chrome", "version": _maj},
+                        ],
+                        "fullVersionList": [
+                            {"brand": "Not(A:Brand", "version": "99.0.0.0"},
+                            {"brand": "Chromium", "version": _full},
+                            {"brand": "Google Chrome", "version": _full},
+                        ],
+                        "fullVersion": _full,
+                        "platform": "Android",
+                        "platformVersion": f"{_ident.get('android_version', '14')}.0.0",
+                        "architecture": "",
+                        "model": _ident.get("model", "SM-S918B"),
+                        "mobile": True,
+                        "bitness": "",
+                        "wow64": False,
+                    },
+                })
+                try:
+                    _cdp.send("Emulation.setHardwareConcurrencyOverride", {
+                        "hardwareConcurrency": int(_ident.get("hw", 8)),
+                    })
+                except Exception:
+                    pass
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------ #
     # Headless parity: prove headless == visible, or refuse to run
@@ -905,4 +929,3 @@ class EngineLaunchMixin:
             f"with channel='chromium'. Headless cannot run identical to Visible "
             f"on this machine. Run visible, or set INSTA_HEADLESS_STRICT=0 to "
             f"accept Audio STT.")
-

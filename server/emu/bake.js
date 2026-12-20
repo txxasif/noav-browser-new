@@ -21,6 +21,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 // single source for the OEM-timezone epoch (KST/CST/CDT are unparseable by Date)
 const spoof = require('./spoof');
+const { GPU_CONFIG_SH } = require('./realism');
 
 const run = (cmd, args, timeout = 180000) => new Promise((resolve, reject) => {
   execFile(cmd, args, { maxBuffer: 16 * 1024 * 1024, timeout, encoding: 'utf8' },
@@ -103,7 +104,19 @@ function identityKeys(profile) {
     'ro.boot.verifiedbootstate': 'green',
     'ro.boot.flash.locked': '1',
     'ro.boot.veritymode': 'enforcing',
+    'ro.boot.hardware.platform': b.platform,
+    'ro.boot.board_id': b.board || device,
   };
+  const brandL = brand.toLowerCase();
+  if (brandL === 'samsung') {
+    keys['ro.build.version.oneui'] = '50100';
+  } else if (brandL === 'oppo' || brandL === 'oneplus' || brandL === 'realme') {
+    keys['ro.build.version.oplusrom'] = 'V13.1.0';
+  }
+  if (String(b.socManufacturer || '').toLowerCase().includes('mediatek')) {
+    keys['ro.mediatek.platform'] = b.platform;
+    keys['ro.mediatek.hardware'] = b.chipname || b.platform;
+  }
   // Per-partition mirrors (ro.product.<p>.model, ro.<p>.build.fingerprint, …)
   for (const part of PARTITIONS) {
     keys[`ro.product.${part}.brand`] = brand;
@@ -166,7 +179,8 @@ async function baseOf(image) {
     const out = await run('docker', ['image', 'inspect', image, '--format',
       '{{index .Config.Labels "emu.base"}}'], 30000);
     const base = String(out || '').trim();
-    return (base && base !== '<no value>') ? base : image;
+    if (base && base !== '<no value>' && await imageExists(base)) return base;
+    return image;
   } catch (e) {
     return image;
   }
@@ -192,23 +206,27 @@ const TUN_RC = 'on boot\n    symlink /dev/net/tun /dev/tun\n';
 // (never boot), copy the file in, commit on top. ~ms, and /data is a volume so
 // nothing of the guest leaks into the layer.
 async function ensureTunRc(image, log = () => {}) {
-  let labelled = '';
+  let labels = '';
   try {
-    labelled = String(await run('docker', ['image', 'inspect', image, '--format',
-      '{{index .Config.Labels "ig.tun"}}'], 30000)).trim();
+    labels = String(await run('docker', ['image', 'inspect', image, '--format',
+      '{{index .Config.Labels "ig.tun"}}|{{index .Config.Labels "ig.gpu"}}'], 30000)).trim();
   } catch (e) { return image; }
-  if (labelled === '1') return image;
+  const [hasTun, hasGpu] = labels.split('|');
+  if (hasTun === '1' && hasGpu === '1') return image;
   const name = `tunrc_${Date.now()}`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emu-tun-'));
   try {
     const local = path.join(dir, 'zz-tun.rc');
+    const gpuLocal = path.join(dir, 'gpu_config.sh');
     fs.writeFileSync(local, TUN_RC);
+    fs.writeFileSync(gpuLocal, GPU_CONFIG_SH, { mode: 0o755 });
     await run('docker', ['create', '--name', name, image], 120000);
-    await run('docker', ['cp', local, `${name}:${TUN_RC_PATH}`], 60000);
-    await run('docker', ['commit', '--change', 'LABEL ig.tun=1', name, image], 300000);
-    log(`bake: ${image} got ${TUN_RC_PATH}`);
+    if (hasTun !== '1') await run('docker', ['cp', local, `${name}:${TUN_RC_PATH}`], 60000);
+    if (hasGpu !== '1') await run('docker', ['cp', gpuLocal, `${name}:/vendor/bin/gpu_config.sh`], 60000);
+    await run('docker', ['commit', '--change', 'LABEL ig.tun=1', '--change', 'LABEL ig.gpu=1', name, image], 300000);
+    log(`bake: ${image} updated init/gpu scripts`);
   } catch (e) {
-    log(`bake: tun rc repair failed for ${image} (${e.message.split('\n')[0]})`);
+    log(`bake: repair failed for ${image} (${e.message.split('\n')[0]})`);
   } finally {
     await run('docker', ['rm', '-f', name], 60000).catch(() => {});
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
@@ -267,9 +285,14 @@ async function bakeIdentityImage(baseImage, profile, log = () => {}) {
     fs.writeFileSync(rcLocal, TUN_RC);
     await run('docker', ['cp', rcLocal, `${name}:${TUN_RC_PATH}`], 60000)
       .catch((e) => log(`bake: tun rc failed (${e.message.split('\n')[0]})`));
+    const gpuLocal = path.join(tmp, 'gpu_config.sh');
+    fs.writeFileSync(gpuLocal, GPU_CONFIG_SH, { mode: 0o755 });
+    await run('docker', ['cp', gpuLocal, `${name}:/vendor/bin/gpu_config.sh`], 60000)
+      .catch((e) => log(`bake: gpu_config failed (${e.message.split('\n')[0]})`));
     await run('docker', ['commit',
       '--change', 'LABEL emu.baked=1',
       '--change', 'LABEL ig.tun=1',
+      '--change', 'LABEL ig.gpu=1',
       '--change', `LABEL emu.base=${realBase}`,
       // a space in the value breaks docker's --change parser ('can't find = in "6"')
       '--change', `LABEL emu.model=${String((profile.build || {}).model || '').replace(/\s+/g, '_')}`,

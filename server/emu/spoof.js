@@ -14,25 +14,73 @@
 //   Phone widget     -> SMS/call intent injection (LIVE, app-level only)
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
+
+const COUNTRIES_PATH = path.join(__dirname, '..', '..', 'emu', 'countries.json');
+let COUNTRIES_RAW = { countries: [] };
+try {
+  COUNTRIES_RAW = JSON.parse(fs.readFileSync(COUNTRIES_PATH, 'utf8'));
+} catch (e) {
+  throw new Error('emu/countries.json is required (country/carrier registry): ' + e.message);
+}
+if (!Array.isArray(COUNTRIES_RAW.countries) || !COUNTRIES_RAW.countries.length) {
+  throw new Error('emu/countries.json has no countries');
+}
+
+const COUNTRIES = COUNTRIES_RAW.countries.map(c => ({
+  iso: String(c.iso || '').toLowerCase(),
+  name: c.name,
+  dialCode: c.dial_code || '+1',
+  phoneLen: Number(c.phone_len || 10),
+  phonePrefixes: Array.isArray(c.phone_prefixes) ? c.phone_prefixes : [],
+  iccidPrefix: String(c.iccid_prefix || '89'),
+  timezone: c.timezone || 'America/New_York',
+  tzPrefixes: Array.isArray(c.tz_prefixes) && c.tz_prefixes.length ? c.tz_prefixes : [c.timezone || 'America/New_York'],
+  locale: c.locale || 'en-US',
+  smsExample: c.sms_example || '+15551234567',
+  carriers: Array.isArray(c.carriers) ? c.carriers.map(ca => ({
+    id: ca.id,
+    label: ca.label,
+    mcc: String(ca.mcc),
+    mnc: String(ca.mnc),
+    operator: ca.operator,
+    network: ca.network,
+    iin: String(ca.iin || c.iccid_prefix || '89'),
+    iso: String(c.iso || '').toLowerCase(),
+  })) : [],
+}));
+
+const COUNTRY_BY_ISO = Object.fromEntries(COUNTRIES.map(c => [c.iso, c]));
+
+const PRESETS = COUNTRIES.flatMap(c => c.carriers.map(ca => ({
+  id: ca.id,
+  label: ca.label,
+  mcc: ca.mcc,
+  mnc: ca.mnc,
+  operator: ca.operator,
+  network: ca.network,
+  iin: ca.iin,
+  iso: c.iso,
+  countryName: c.name,
+  timezone: c.timezone,
+  locale: c.locale,
+  dialCode: c.dialCode,
+  smsExample: c.smsExample,
+})));
+
 const MCC_ISO = {
   '310': 'us', '311': 'us', '312': 'us', '313': 'us', '316': 'us',
   '234': 'gb', '235': 'gb',
-  '262': 'de', '208': 'fr', '222': 'it', '214': 'es',
+  '262': 'de', '208': 'fr', '222': 'it', '214': 'es', '204': 'nl',
   '440': 'jp', '450': 'kr', '460': 'cn', '3101': 'us',
   '404': 'in', '405': 'in', '502': 'my', '520': 'th', '655': 'za',
-  '724': 'br', '722': 'ar', '334': 'mx', '365': 'au', '302': 'ca',
+  '724': 'br', '722': 'ar', '334': 'mx', '505': 'au', '302': 'ca',
+  '260': 'pl', '286': 'tr', '510': 'id', '424': 'ae', '525': 'sg', '250': 'ru',
 };
-
-const PRESETS = [
-  { id: 'us-tmo', label: 'US · T-Mobile (310/260)', mcc: '310', mnc: '260', operator: 'T-Mobile', network: 'T-Mobile', iso: 'us' },
-  { id: 'us-att', label: 'US · AT&T (310/410)', mcc: '310', mnc: '410', operator: 'AT&T', network: 'AT&T', iso: 'us' },
-  { id: 'us-vzw', label: 'US · Verizon (311/480)', mcc: '311', mnc: '480', operator: 'Verizon', network: 'Verizon', iso: 'us' },
-  { id: 'gb-ee', label: 'UK · EE (234/30)', mcc: '234', mnc: '30', operator: 'EE', network: 'EE', iso: 'gb' },
-  { id: 'gb-o2', label: 'UK · O2 (234/10)', mcc: '234', mnc: '10', operator: 'O2', network: 'O2', iso: 'gb' },
-  { id: 'de-telekom', label: 'DE · Telekom (262/01)', mcc: '262', mnc: '01', operator: 'Telekom', network: 'Telekom', iso: 'de' },
-  { id: 'fr-orange', label: 'FR · Orange (208/01)', mcc: '208', mnc: '01', operator: 'Orange', network: 'Orange', iso: 'fr' },
-  { id: 'in-jio', label: 'IN · Jio (405/857)', mcc: '405', mnc: '857', operator: 'Jio', network: 'Jio', iso: 'in' },
-];
+for (const p of PRESETS) {
+  if (p.mcc && !MCC_ISO[p.mcc]) MCC_ISO[p.mcc] = p.iso;
+}
 
 // ---------------------------------------------------------------- catalogue
 // ONE catalogue for python (emu/fingerprint.py) and this dashboard. A device
@@ -40,8 +88,6 @@ const PRESETS = [
 // first_api_level, or `verify` on one side compares against a different phone
 // than the other side booted (that mismatch shipped: a live Pixel 6 was
 // checked against an SM-A546E identity and the gate failed open).
-const fs = require('fs');
-const path = require('path');
 
 const CATALOGUE_PATH = path.join(__dirname, '..', '..', 'emu', 'devices.json');
 let CATALOGUE = { devices: [], socs: {} };
@@ -124,14 +170,55 @@ function randomImei() {
   const body = tac + randDigits(6);
   return body + luhnComplete(body);
 }
-function randomIccid() {
-  const body = '89' + randDigits(16); // 18 digits -> +1 check = 19
+function countryInfo(target) {
+  const key = String(target || '').trim().toLowerCase();
+  if (!key) return { country: COUNTRIES[0], carrier: COUNTRIES[0].carriers[0] };
+  if (COUNTRY_BY_ISO[key]) {
+    const c = COUNTRY_BY_ISO[key];
+    return { country: c, carrier: c.carriers[0] };
+  }
+  const byPreset = PRESETS.find(p => p.id.toLowerCase() === key || p.id.toLowerCase().replace(/_/g, '-') === key.replace(/_/g, '-'));
+  if (byPreset) {
+    const c = COUNTRY_BY_ISO[byPreset.iso];
+    const ca = c.carriers.find(x => x.id === byPreset.id) || byPreset;
+    return { country: c, carrier: ca };
+  }
+  const byMcc = PRESETS.find(p => p.mcc === key);
+  if (byMcc) {
+    const c = COUNTRY_BY_ISO[byMcc.iso];
+    return { country: c, carrier: c.carriers.find(x => x.id === byMcc.id) || byMcc };
+  }
+  const byName = COUNTRIES.find(c => c.name.toLowerCase() === key);
+  if (byName) return { country: byName, carrier: byName.carriers[0] };
+  return null;
+}
+
+function randomIccid(isoOrCountry, mnc) {
+  const c = COUNTRY_BY_ISO[String(isoOrCountry || '').toLowerCase()];
+  let prefix = c ? c.iccidPrefix : '89';
+  if (c && mnc !== undefined && mnc !== null) {
+    const ca = c.carriers.find(x => x.mnc === String(mnc));
+    if (ca && ca.iin) prefix = ca.iin;
+  }
+  prefix = String(prefix || '89').replace(/\D/g, '').slice(0, 10) || '89';
+  const body = prefix + randDigits(Math.max(1, 18 - prefix.length)); // 18 digits -> +1 Luhn = 19
   return body + luhnComplete(body);
 }
-function randomMsin(mnc) {
-  return randDigits(mnc && mnc.length === 3 ? 9 : 10);
+function randomMsin(mnc, mcc) {
+  const mncLen = String(mnc || '').length;
+  const mccLen = String(mcc || '310').length || 3;
+  const len = mncLen ? Math.max(8, Math.min(10, 15 - mccLen - mncLen)) : 9;
+  return randDigits(len);
 }
 function randomPhone(iso) {
+  const c = COUNTRY_BY_ISO[String(iso || '').toLowerCase()];
+  if (c) {
+    const pfx = c.phonePrefixes.length
+      ? c.phonePrefixes[Math.floor(Math.random() * c.phonePrefixes.length)]
+      : '';
+    const rem = Math.max(4, c.phoneLen - pfx.length);
+    return c.dialCode + pfx + randDigits(rem);
+  }
   const cc = { us: '1', gb: '44', de: '49', fr: '33', in: '91', jp: '81', br: '55' }[iso] || '1';
   const len = Math.max(6, 11 - cc.length);
   return '+' + cc + randDigits(len);
@@ -157,7 +244,7 @@ function deviceBuild(d) {
 
 function defaultProfile() {
   const p = PRESETS[0];
-  const msin = randomMsin(p.mnc);
+  const msin = randomMsin(p.mnc, p.mcc);
   const imei = randomImei();
   const dev = DEVICES[0];
   const build = { ...deviceBuild(dev), tags: 'release-keys', type: 'user' };
@@ -166,7 +253,7 @@ function defaultProfile() {
       mcc: p.mcc, mnc: p.mnc,
       operator: p.operator, network: p.network, iso: p.iso,
       msin, imsi: p.mcc + p.mnc + msin,
-      iccid: randomIccid(),
+      iccid: randomIccid(p.iso, p.mnc),
       phone: randomPhone(p.iso),
       state: 'READY', networkType: 'LTE',
     },
@@ -176,7 +263,7 @@ function defaultProfile() {
       serialno: serialFor(dev.brand, hashCode(String(dev.device))),
     },
     build,
-    locale: { locale: 'en-US', timezone: isoToTz(p.iso) },
+    locale: { locale: p.locale || 'en-US', timezone: isoToTz(p.iso) },
     // Android generates `android-` + 16 hex chars; 6 was a length no build
     // produces and `net.hostname` is a documented fingerprinting input.
     net: {
@@ -264,10 +351,62 @@ function hashCode(str) {
 }
 
 function isoToTz(iso) {
-  return { us: 'America/New_York', gb: 'Europe/London', de: 'Europe/Berlin', fr: 'Europe/Paris', in: 'Asia/Kolkata', jp: 'Asia/Tokyo', br: 'America/Sao_Paulo' }[iso] || 'America/New_York';
+  const c = COUNTRY_BY_ISO[String(iso || '').toLowerCase()];
+  return (c && c.timezone) || 'America/New_York';
+}
+function isoToLocale(iso) {
+  const c = COUNTRY_BY_ISO[String(iso || '').toLowerCase()];
+  return (c && c.locale) || 'en-US';
 }
 function isoForMcc(mcc) {
   return MCC_ISO[mcc] || 'us';
+}
+
+// Align an entire profile (SIM + IMSI + ICCID + phone + timezone + locale + optional device)
+// to one country ISO or carrier preset ID in a single atomic transformation.
+function alignProfileCountry(profile, target, opts = {}) {
+  const hit = countryInfo(target);
+  if (!hit) throw new Error(`unknown country/carrier target: ${target}`);
+  const c = hit.country;
+  let ca = hit.carrier;
+  if (opts.carrierId) {
+    const picked = c.carriers.find(x => x.id === opts.carrierId);
+    if (picked) ca = picked;
+  }
+  const cur = normalizeProfile(profile || defaultProfile());
+  const next = JSON.parse(JSON.stringify(cur));
+  const sim = next.sim;
+  sim.mcc = ca.mcc;
+  sim.mnc = ca.mnc;
+  sim.iso = c.iso;
+  sim.operator = ca.operator;
+  sim.network = ca.network;
+  const needMsinLen = Math.max(8, Math.min(10, 15 - sim.mcc.length - sim.mnc.length));
+  if (opts.rerollSim || !sim.msin || String(sim.msin).length !== needMsinLen || cur.sim.iso !== c.iso || cur.sim.mnc !== ca.mnc) {
+    sim.msin = randomMsin(sim.mnc, sim.mcc);
+  }
+  sim.imsi = sim.mcc + sim.mnc + sim.msin;
+  if (opts.rerollSim || cur.sim.iso !== c.iso || cur.sim.mnc !== ca.mnc || !String(sim.iccid || '').startsWith(ca.iin || c.iccidPrefix)) {
+    sim.iccid = randomIccid(c.iso, sim.mnc);
+  }
+  if (opts.rerollSim || cur.sim.iso !== c.iso || !String(sim.phone || '').startsWith(c.dialCode)) {
+    sim.phone = randomPhone(c.iso);
+  }
+  next.locale.timezone = c.timezone;
+  next.locale.locale = c.locale;
+  if (opts.deviceId) {
+    const dev = DEVICES.find(d => d.id === opts.deviceId || d.model === opts.deviceId);
+    if (dev) {
+      const oldBrand = String((next.build || {}).brand || '').toLowerCase();
+      next.build = { ...deviceBuild(dev), tags: 'release-keys', type: 'user' };
+      next.net.btName = dev.model;
+      next.net.deviceName = dev.model;
+      if (oldBrand !== String(dev.brand || '').toLowerCase() || opts.rerollIds) {
+        next.ids.serialno = serialFor(dev.brand, hashCode(String(next.ids.androidId || dev.device)));
+      }
+    }
+  }
+  return normalizeProfile(next);
 }
 
 // Shell-escape a value for `adb shell <cmd>` (single-quoted).
@@ -337,15 +476,18 @@ function normalizeProfile(input) {
     locale: { ...d.locale, ...(input.locale || {}) },
     net: { ...d.net, ...(input.net || {}) },
   };
-  // Derive dependent fields when the user changed the base.
-  if (!input.sim || input.sim.msin === undefined) {
-    if (input.sim && (input.sim.mcc !== undefined || input.sim.mnc !== undefined)) {
-      p.sim.msin = randomMsin(p.sim.mnc);
-    }
+  if (input && input.proxy && typeof input.proxy === 'object') {
+    p.proxy = { ...input.proxy };
+  }
+  // Derive dependent fields when the user changed the base, and enforce 15-digit IMSI.
+  const needMsinLen = Math.max(8, Math.min(10, 15 - String(p.sim.mcc || '').length - String(p.sim.mnc || '').length));
+  if (!input.sim || input.sim.msin === undefined || String(p.sim.msin || '').length !== needMsinLen) {
+    p.sim.msin = randomMsin(p.sim.mnc, p.sim.mcc);
   }
   if (!input.sim || input.sim.iso === undefined) {
     p.sim.iso = isoForMcc(p.sim.mcc);
-    p.locale.timezone = isoToTz(p.sim.iso);
+    if (!input.locale || input.locale.timezone === undefined) p.locale.timezone = isoToTz(p.sim.iso);
+    if (!input.locale || input.locale.locale === undefined) p.locale.locale = isoToLocale(p.sim.iso);
   } else {
     p.sim.iso = (p.sim.iso || isoForMcc(p.sim.mcc)).toLowerCase();
   }
@@ -513,7 +655,8 @@ function liveCommands(profile) {
     // persist.* IS writable at runtime (unlike ro.*) and is what
     // TimeZone.getDefault()/most SDKs read — it stayed GMT without this.
     loc.timezone ? `setprop persist.sys.timezone ${sq(loc.timezone)}` : null,
-    loc.locale ? `setprop persist.sys.locale ${sq(loc.locale.replace('-', '_'))}` : null,
+    loc.locale ? `setprop persist.sys.locale ${sq(loc.locale)}` : null,
+    loc.locale ? `settings put system system_locales ${sq(loc.locale)}` : null,
     net.hostname ? `setprop net.hostname ${sq(net.hostname)}` : null,
     net.btName ? `settings put secure bluetooth_name ${sq(net.btName)}` : null,
     net.deviceName ? `settings put global device_name ${sq(net.deviceName)}` : null,
@@ -576,12 +719,17 @@ function validateConsistency(profile) {
   for (const pat of ['redroid', 'test-keys', 'userdebug', 'goldfish', 'qemu', 'eng.']) {
     if (stamp.includes(pat)) out.push(`build identity still mentions ${pat}`);
   }
-  // SIM country vs timezone region.
-  const TZ_REGION = { us: ['America/', 'US/'], gb: ['Europe/London'], de: ['Europe/Berlin'],
-    fr: ['Europe/Paris'], in: ['Asia/Kolkata', 'Asia/Calcutta'], jp: ['Asia/Tokyo'] };
-  const want = TZ_REGION[String(sim.iso || '').toLowerCase()];
-  if (want && profile.locale && profile.locale.timezone && !want.some(w => String(profile.locale.timezone).startsWith(w))) {
+  // SIM country vs timezone region & dial code & IMSI length.
+  const cMeta = COUNTRY_BY_ISO[String(sim.iso || '').toLowerCase()];
+  if (cMeta && profile.locale && profile.locale.timezone &&
+      !cMeta.tzPrefixes.some(w => String(profile.locale.timezone).startsWith(w))) {
     out.push(`SIM country ${sim.iso} but timezone ${profile.locale.timezone}`);
+  }
+  if (cMeta && sim.phone && !String(sim.phone).startsWith(cMeta.dialCode)) {
+    out.push(`SIM country ${sim.iso} expects ${cMeta.dialCode} phone but got ${sim.phone}`);
+  }
+  if (sim.imsi && !/^\d{15}$/.test(String(sim.imsi))) {
+    out.push(`sim.imsi is ${String(sim.imsi).length} digits (must be 15)`);
   }
   // IMEI/ICCID/serial shape.
   if (ids.imei && !/^\d{15}$/.test(ids.imei)) out.push('imei not 15 digits');
@@ -619,8 +767,9 @@ function normalizeProxy(p) {
   if (/\s/.test(String(raw.user || '')) || /\s/.test(String(raw.pass || ''))) {
     bad.push('proxy credentials must not contain spaces');
   }
+  const country = String(raw.country || '').replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 2);
   return { kind, host, port, user: String(raw.user || '').trim(),
-    pass: String(raw.pass || ''), errors: bad };
+    pass: String(raw.pass || ''), country: country.length === 2 ? country : '', errors: bad };
 }
 
 // 0..100 — how clean this identity looks. Weighted by how loudly each tell
@@ -726,10 +875,11 @@ function vendorMac(brandOrProfile) {
 }
 
 module.exports = {
-  PRESETS, DEVICES, MCC_ISO, bootWarnings, vendorMac, normalizeProxy,
+  COUNTRIES, COUNTRY_BY_ISO, PRESETS, DEVICES, MCC_ISO, bootWarnings, vendorMac, normalizeProxy,
   validateConsistency, identityScore, luhnOk, doctor, CAPABILITY_LIMITS, profileFor, serialFor,
   defaultProfile, normalizeProfile, validateProfile,
+  countryInfo, alignProfileCountry,
   bootArgs, liveCommands, verifyCommands,
   randomImei, randomIccid, randomMsin, randomPhone,
-  randHex, randDigits, isoForMcc, isoToTz, epochOf, buildStampFor,
+  randHex, randDigits, isoForMcc, isoToTz, isoToLocale, epochOf, buildStampFor,
 };

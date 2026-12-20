@@ -56,6 +56,8 @@ export async function handleActivate(db, body, env) {
       if (row.license_type === 'LIFETIME') expDate.setFullYear(expDate.getFullYear() + 20);
       else if (row.license_type === 'YEARLY') expDate.setFullYear(expDate.getFullYear() + 1);
       else if (row.license_type === '3_MONTHS') expDate.setDate(expDate.getDate() + 90);
+      else if (row.license_type === '7_DAYS' || (row.plan && row.plan.includes('7 Day')))
+        expDate.setDate(expDate.getDate() + 7);
       else if (row.license_type === '3_DAYS' || row.license_type === 'TRIAL' || (row.plan && row.plan.includes('3 Day')))
         expDate.setDate(expDate.getDate() + 3);
       else expDate.setDate(expDate.getDate() + 30);

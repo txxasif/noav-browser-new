@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import random
 import sys
+import time
 from typing import Any, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -216,6 +217,9 @@ class IgTwofaMixin:
         verified and retried; the email challenge is solved if it shows up."""
         p = self._ig_tab()
         for attempt in range(2):
+            _dl = getattr(self, "_2fa_deadline", None)
+            if _dl and time.monotonic() > _dl:
+                raise IGDeadEnd("bot task window nearly over during 2FA setup — aborting before TTL")
             try:
                 p.goto(self._AC_TWO_FACTOR_URL, wait_until="domcontentloaded", timeout=45000)
             except Exception as exc:  # noqa: BLE001
@@ -227,6 +231,9 @@ class IgTwofaMixin:
             if self._is_ig_dead_end_chooser(p):
                 raise IGDeadEnd("IG saved-account chooser detected during 2FA entry (session dropped) — aborting immediately")
             for _step in range(16):
+                _dl = getattr(self, "_2fa_deadline", None)
+                if _dl and time.monotonic() > _dl:
+                    raise IGDeadEnd("bot task window nearly over during 2FA setup — aborting before TTL")
                 self._ac_dismiss_toast(p)
                 try:
                     low = (p.inner_text("body", timeout=2500) or "").lower()

@@ -84,6 +84,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # truth for containers the dashboard created (server/emu/dash.js claimIdentity).
 DATA_ROOT_PROFILES = os.environ.get(
     "IG_EMU_PROFILES", os.path.join(_ROOT, "data", "emu", "profiles"))
+COUNTRIES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "countries.json")
 ADB_PORT_BASE = int(os.environ.get("IG_EMU_ADB_PORT_BASE", "5555"))
 ADB_PORT_MAX = ADB_PORT_BASE + 100
 BOOT_TIMEOUT = int(os.environ.get("IG_EMU_BOOT_TIMEOUT", "180"))
@@ -503,6 +504,30 @@ def from_profile(profile: dict, name: str = "") -> DeviceIdentity:
 # --------------------------------------------------------------------------
 # docker helpers
 # --------------------------------------------------------------------------
+LAN_NETWORK = "redroid-lan"
+LAN_SUBNET = "192.168.60.0/24"
+LAN_GATEWAY = "192.168.60.1"
+
+
+def ensure_network(name: str = LAN_NETWORK, subnet: str = LAN_SUBNET,
+                   gateway: str = LAN_GATEWAY) -> Optional[str]:
+    """Ensure the realistic LAN bridge network exists (avoids 172.17.0.1 Docker bridge)."""
+    if _docker("network", "inspect", name, check=False).returncode == 0:
+        return name
+    p = _docker("network", "create", "--driver", "bridge",
+                "--subnet", subnet, "--gateway", gateway, name, check=False)
+    if p.returncode == 0 or _docker("network", "inspect", name, check=False).returncode == 0:
+        return name
+    return None
+
+
+def _gpu_flags() -> Tuple[List[str], List[str]]:
+    """Return (docker_device_args, boot_args) for host GPU passthrough when /dev/dri exists."""
+    if os.path.exists("/dev/dri"):
+        return ["--device", "/dev/dri"], ["androidboot.redroid_gpu_mode=host"]
+    return [], []
+
+
 def _docker(*args: str, timeout: int = 120, check: bool = True) -> subprocess.CompletedProcess:
     try:
         p = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
@@ -622,7 +647,17 @@ def identity_props(identity: DeviceIdentity) -> Dict[str, str]:
         "ro.boot.verifiedbootstate": "green",
         "ro.boot.flash.locked": "1",
         "ro.boot.veritymode": "enforcing",
+        "ro.boot.hardware.platform": identity.platform,
+        "ro.boot.board_id": identity.board,
     }
+    _brand_l = (identity.brand or "").lower()
+    if _brand_l == "samsung":
+        base["ro.build.version.oneui"] = "50100"
+    elif _brand_l in ("oppo", "oneplus", "realme"):
+        base["ro.build.version.oplusrom"] = "V13.1.0"
+    if "mediatek" in (identity.soc_manufacturer or "").lower():
+        base["ro.mediatek.platform"] = identity.platform
+        base["ro.mediatek.hardware"] = identity.chipname or identity.platform
     if epoch:
         base["ro.build.date.utc"] = epoch
         base["ro.bootimage.build.date.utc"] = epoch
@@ -742,18 +777,25 @@ def ensure_image(identity: DeviceIdentity, log=print,
         # /dev/tun -> /dev/net/tun at boot (WARP / any VpnService). /dev is a
         # container tmpfs, so the node only survives a start if init makes it:
         # emu.tun repairs images baked before this rc existed.
-        from emu import tun as tunmod
+        from emu import realism as _realism_mod, tun as tunmod
         p = subprocess.run(["docker", "exec", "-i", tmp, "sh", "-c",
                             f"cat > {tunmod.TUN_RC_PATH}"],
                            input=tunmod.TUN_RC.encode(), capture_output=True, timeout=120)
         if p.returncode != 0:
             raise FingerprintError(f"patching {tunmod.TUN_RC_PATH} failed: "
                                    f"{p.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        pg = subprocess.run(["docker", "exec", "-i", tmp, "sh", "-c",
+                             "cat > /vendor/bin/gpu_config.sh && chmod 755 /vendor/bin/gpu_config.sh"],
+                            input=_realism_mod.GPU_CONFIG_SH.encode(), capture_output=True, timeout=120)
+        if pg.returncode != 0:
+            raise FingerprintError(f"patching /vendor/bin/gpu_config.sh failed: "
+                                   f"{pg.stderr.decode('utf-8', 'replace').strip()[:200]}")
         _docker("stop", tmp, check=False)  # quiesce boot writes before committing
         # Record the base: a later repair must rebuild on the SAME flavour
         # (a GApps container repaired onto the stock base loses GMS).
         _docker("commit", "--change", f'LABEL ig.fp.base={base}',
-                "--change", f'LABEL {tunmod.TUN_LABEL}=1', tmp, tag, timeout=300)
+                "--change", f'LABEL {tunmod.TUN_LABEL}=1',
+                "--change", 'LABEL ig.gpu=1', tmp, tag, timeout=300)
     finally:
         _docker("rm", "-f", tmp, check=False)
     return tag
@@ -856,17 +898,23 @@ def ensure_instance(seed: str, name: Optional[str] = None, port: Optional[int] =
     data_dir = data_dir or os.path.join(DATA_ROOT, name)
     os.makedirs(data_dir, exist_ok=True)
 
-    _docker("run", "-d", "--name", name, "--privileged", "--security-opt", "label=disable",
-            "--restart", "unless-stopped",
-            "-p", f"{port}:5555", "-v", f"{data_dir}:/data",
-            # Docker's default MAC is 02:… (locally administered) — itself an
-            # emulator signal; derive a vendor-OUI one from the identity.
-            "--mac-address", mac_for(identity, "eth0"),
-            "--memory", "4g", "--cpus", "4",
-            "--label", f"ig.fp.seed={seed}",
-            "--label", f"ig.fp.model={identity.model}",
-            "--label", f"ig.fp.fingerprint={identity.fingerprint}",
-            image, *identity.boot_args)
+    net = ensure_network()
+    dev_args, gpu_boot = _gpu_flags()
+    run_args = ["run", "-d", "--name", name, "--privileged", "--security-opt", "label=disable",
+                "--restart", "unless-stopped"]
+    if net:
+        run_args += ["--network", net]
+    run_args += dev_args
+    run_args += ["-p", f"{port}:5555", "-v", f"{data_dir}:/data",
+                 # Docker's default MAC is 02:… (locally administered) — itself an
+                 # emulator signal; derive a vendor-OUI one from the identity.
+                 "--mac-address", mac_for(identity, "eth0"),
+                 "--memory", "4g", "--cpus", "4",
+                 "--label", f"ig.fp.seed={seed}",
+                 "--label", f"ig.fp.model={identity.model}",
+                 "--label", f"ig.fp.fingerprint={identity.fingerprint}",
+                 image, *gpu_boot, *identity.boot_args]
+    _docker(*run_args)
     if not start:
         _docker("stop", name, check=False)
     log(f"instance {name} -> {identity.brand} {identity.model} ({identity.fingerprint})")
@@ -929,16 +977,22 @@ def adopt(target: str, seed: Optional[str] = None, log=print) -> dict:
     old_mac = _docker("inspect", "-f", "{{.Config.MacAddress}}", name,
                       check=False).stdout.strip()
     log(f"adopting {name}: {state['image']} -> {image} (data kept at {data_dir})")
+    net = ensure_network()
+    dev_args, gpu_boot = _gpu_flags()
     _docker("rm", "-f", name)
-    _docker("run", "-d", "--name", name, "--privileged", "--security-opt", "label=disable",
-            "--restart", "unless-stopped",
-            "-p", f"{port}:5555", "-v", f"{data_dir}:/data",
-            "--mac-address", old_mac if len(old_mac.split(":")) == 6 else mac_for(identity, "eth0"),
-            "--memory", "4g", "--cpus", "4",
-            "--label", f"ig.fp.seed={seed}",
-            "--label", f"ig.fp.model={identity.model}",
-            "--label", f"ig.fp.fingerprint={identity.fingerprint}",
-            image, *identity.boot_args)
+    run_args = ["run", "-d", "--name", name, "--privileged", "--security-opt", "label=disable",
+                "--restart", "unless-stopped"]
+    if net:
+        run_args += ["--network", net]
+    run_args += dev_args
+    run_args += ["-p", f"{port}:5555", "-v", f"{data_dir}:/data",
+                 "--mac-address", old_mac if len(old_mac.split(":")) == 6 else mac_for(identity, "eth0"),
+                 "--memory", "4g", "--cpus", "4",
+                 "--label", f"ig.fp.seed={seed}",
+                 "--label", f"ig.fp.model={identity.model}",
+                 "--label", f"ig.fp.fingerprint={identity.fingerprint}",
+                 image, *gpu_boot, *identity.boot_args]
+    _docker(*run_args)
     return {"name": name, "serial": f"localhost:{port}", "image": image,
             "identity": asdict(identity), "existed": False}
 
@@ -1023,7 +1077,10 @@ def repair(target: str, seed: Optional[str] = None, start: bool = True,
     image = ensure_image(identity, log=log, base=base)
     current = _docker("inspect", "-f", "{{json .Config.Cmd}}", name,
                       check=False).stdout.strip()
-    if state["image"] == image and all(a in current for a in identity.boot_args):
+    net_mode = _docker("inspect", "-f", "{{.HostConfig.NetworkMode}}", name,
+                       check=False).stdout.strip()
+    on_bridge = net_mode in ("", "default", "bridge")
+    if state["image"] == image and all(a in current for a in identity.boot_args) and not on_bridge:
         # Already coherent: re-applying the live surface is enough. Recreating
         # anyway would churn 10 containers on every `repair-all`.
         from emu.adb import Device
@@ -1032,10 +1089,15 @@ def repair(target: str, seed: Optional[str] = None, start: bool = True,
         return {"name": name, "image": image, "port": port,
                 "identity": asdict(identity), "started": ok, "unchanged": True}
     log(f"repairing {name}: {state['image']} -> {image} ({identity.model})")
+    net = ensure_network() if on_bridge else net_mode
+    dev_args, gpu_boot = _gpu_flags()
     _docker("rm", "-f", name, check=False)
     args = ["run", "-d", "--name", name, "--privileged",
-            "--security-opt", "label=disable", "--restart", "unless-stopped",
-            "-p", f"{port}:5555", "-v", f"{data_dir}:/data"]
+            "--security-opt", "label=disable", "--restart", "unless-stopped"]
+    if net:
+        args += ["--network", net]
+    args += dev_args
+    args += ["-p", f"{port}:5555", "-v", f"{data_dir}:/data"]
     if old_mac and len(old_mac.split(":")) == 6:
         args += ["--mac-address", old_mac]
     else:
@@ -1046,7 +1108,7 @@ def repair(target: str, seed: Optional[str] = None, start: bool = True,
         args += ["--cpus", str(max(1, int(cpus) // 1_000_000_000))]
     args += ["--label", f"ig.fp.seed={seed or name}",
              "--label", f"ig.fp.model={identity.model.replace(' ', '_')}",
-             image, *identity.boot_args]
+             image, *gpu_boot, *identity.boot_args]
     _docker(*args, timeout=300)
     if not start:
         _docker("stop", name, check=False)
@@ -1127,6 +1189,150 @@ def sim_props(sim: dict) -> Dict[str, str]:
     if imsi:
         props["gsm.sim.imsi"] = imsi
     return props
+
+
+_COUNTRIES_CACHE: Optional[List[dict]] = None
+
+
+def _load_countries() -> List[dict]:
+    """Load the shared ``emu/countries.json`` country & carrier catalogue."""
+    global _COUNTRIES_CACHE
+    if _COUNTRIES_CACHE is None:
+        with open(COUNTRIES_FILE, encoding="utf-8") as fh:
+            data = json.load(fh)
+        _COUNTRIES_CACHE = list(data.get("countries") or [])
+    return _COUNTRIES_CACHE
+
+
+def country_meta(target: str, carrier_id: str = "") -> Tuple[dict, dict]:
+    """Resolve an ISO (``fr``), name (``France``), carrier id (``fr_org``) or MCC -> (country, carrier)."""
+    key = str(target or "").strip().lower()
+    countries = _load_countries()
+    for c in countries:
+        if str(c.get("iso", "")).lower() == key or str(c.get("name", "")).lower() == key:
+            carriers = c.get("carriers") or []
+            ca = next((x for x in carriers if x.get("id") == carrier_id), carriers[0]) if carriers else {}
+            return c, ca
+    for c in countries:
+        for ca in (c.get("carriers") or []):
+            cid = str(ca.get("id", "")).lower()
+            if cid == key or cid.replace("_", "-") == key.replace("_", "-") or str(ca.get("mcc", "")) == key:
+                return c, ca
+    raise FingerprintError(f"unknown country/carrier target: {target!r}")
+
+
+def _luhn_complete(body: str) -> str:
+    """Compute the Luhn check digit for numeric string ``body``."""
+    total = 0
+    full = len(body) + 1
+    for i, ch in enumerate(body):
+        d = int(ch)
+        if (full - i) % 2 == 0:
+            d *= 2
+            if d > 9:
+                d -= 9
+        total += d
+    return str((10 - (total % 10)) % 10)
+
+
+def sim_for_country(target: str, seed: Optional[str] = None, carrier_id: str = "") -> dict:
+    """Build a fully aligned ``{sim, locale, country}`` bundle from ``emu/countries.json``."""
+    import random as _rnd
+    c, ca = country_meta(target, carrier_id=carrier_id)
+    rng = _rnd.Random(f"sim:{seed}:{c['iso']}:{ca.get('id','')}") if seed else _rnd.SystemRandom()
+
+    def digits(n: int) -> str:
+        return "".join(str(rng.randrange(10)) for _ in range(n))
+
+    mcc = str(ca.get("mcc") or "310")
+    mnc = str(ca.get("mnc") or "260")
+    msin_len = max(8, min(10, 15 - len(mcc) - len(mnc)))
+    msin = digits(msin_len)
+    imsi = mcc + mnc + msin
+
+    iin = re.sub(r"\D", "", str(ca.get("iin") or c.get("iccid_prefix") or "89"))[:10] or "89"
+    iccid_body = iin + digits(max(1, 18 - len(iin)))
+    iccid = iccid_body + _luhn_complete(iccid_body)
+
+    pfxs = c.get("phone_prefixes") or []
+    pfx = str(rng.choice(pfxs)) if pfxs else ""
+    phone_len = int(c.get("phone_len") or 10)
+    phone = f"{c.get('dial_code', '+1')}{pfx}{digits(max(4, phone_len - len(pfx)))}"
+
+    return {
+        "iso": c["iso"],
+        "country": c.get("name"),
+        "carrier_id": ca.get("id"),
+        "sms_example": c.get("sms_example"),
+        "sim": {
+            "mcc": mcc,
+            "mnc": mnc,
+            "operator": ca.get("operator", ""),
+            "network": ca.get("network", ""),
+            "iso": c["iso"],
+            "msin": msin,
+            "imsi": imsi,
+            "iccid": iccid,
+            "phone": phone,
+            "state": "READY",
+            "networkType": "LTE",
+        },
+        "locale": {
+            "locale": c.get("locale", "en-US"),
+            "timezone": c.get("timezone", "America/New_York"),
+        },
+    }
+
+
+def apply_country(target_instance, country_target: str, carrier_id: str = "",
+                  seed: Optional[str] = None, apply_live: bool = True, log=print) -> dict:
+    """Switch a container/device's SIM, phone, ICCID, IMSI, timezone & locale atomically."""
+    from emu.adb import Device
+    if isinstance(target_instance, str):
+        if ":" in target_instance:
+            dev = Device(target_instance)
+            name = container_for_port(int(target_instance.rsplit(":", 1)[-1])) or target_instance
+        else:
+            name = target_instance
+            st = _state(name) or {}
+            port = st.get("port")
+            dev = Device(f"localhost:{port}") if port else None
+    else:
+        dev = target_instance
+        serial = getattr(dev, "serial", "")
+        name = (container_for_port(int(serial.rsplit(":", 1)[-1])) if ":" in serial else None) or serial
+
+    bundle = sim_for_country(country_target, seed=seed, carrier_id=carrier_id)
+    prof = dashboard_profile(name) or {}
+    prof["sim"] = bundle["sim"]
+    prof["locale"] = bundle["locale"]
+    os.makedirs(DATA_ROOT_PROFILES, exist_ok=True)
+    pfile = os.path.join(DATA_ROOT_PROFILES, f"{name}.json")
+    tmp = pfile + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(prof, fh, indent=2)
+    os.replace(tmp, pfile)
+
+    live_applied = False
+    if apply_live and dev is not None and dev.connect():
+        ident = from_profile(prof, name)
+        apply_runtime(dev, ident, only_if_unset=True, log=log)
+        tz = bundle["locale"]["timezone"]
+        loc = bundle["locale"]["locale"]
+        for cmd in (
+            f"settings put global time_zone {shlex.quote(tz)}",
+            f"setprop persist.sys.timezone {shlex.quote(tz)}",
+            f"setprop persist.sys.locale {shlex.quote(loc)}",
+            f"settings put system system_locales {shlex.quote(loc)}",
+        ):
+            dev.shell(cmd, timeout=12)
+        try:
+            from emu import realism
+            realism.apply(dev, ident, log=log)
+        except Exception as exc:  # noqa: BLE001
+            log(f"realism: {exc}")
+        live_applied = True
+    return {"instance": name, "live_applied": live_applied, **bundle}
 
 
 def apply_runtime(device, identity: DeviceIdentity, only_if_unset: bool = False,
@@ -1437,6 +1643,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_apply = sub.add_parser("apply", help="apply runtime + SIM props to a live device (no reboot)")
     p_apply.add_argument("serial")
 
+    p_cc = sub.add_parser("country", help="align SIM, phone, ICCID, IMSI, timezone & locale to a country/carrier")
+    p_cc.add_argument("target", help="container name or adb serial (e.g. ig4 or localhost:5559)")
+    p_cc.add_argument("country", help="ISO (fr), country name, or carrier preset (fr_org)")
+    p_cc.add_argument("--carrier", default="")
+    p_cc.add_argument("--no-live", action="store_true")
+
     args = ap.parse_args(argv)
 
     if args.cmd == "repair":
@@ -1489,6 +1701,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         apply_runtime(dev, ident, only_if_unset=True, log=print)
         _print({"device": ident.key, "android_id": ident.android_id,
                 "sim": sim_props(ident.sim)})
+        return 0
+
+    if args.cmd == "country":
+        _print(apply_country(args.target, args.country, carrier_id=args.carrier,
+                             apply_live=not args.no_live, log=print))
         return 0
 
     if args.cmd == "list":
