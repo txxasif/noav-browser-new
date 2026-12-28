@@ -279,26 +279,32 @@ def file_attrs(img: Path, path: str) -> Dict[str, str]:
     mode = re.search(r"Mode:\s+(\d+)", st)
     uid = re.search(r"User:\s+(\d+)", st)
     gid = re.search(r"Group:\s+(\d+)", st)
-    ea = re.search(r'security\.selinux \(\d+\) = "([^"]*)"', dbg(img, f"ea_list {path}"))
+    ea_raw = dbg(img, f"ea_list {path}")
+    ea = re.search(r'security\.selinux \(\d+\) = "([^"]*)"', ea_raw)
     return {
         "mode": mode.group(1) if mode else "0600",
         "uid": uid.group(1) if uid else "0",
         "gid": gid.group(1) if gid else "0",
-        "selinux": ea.group(1).replace("\\000", "") if ea else "u:object_r:system_file:s0",
+        "selinux": ea.group(1).replace("\\000", "") if ea else "",
     }
 
 
 def write_file(img: Path, path: str, text: str, attrs: Dict[str, str]) -> None:
     tmp = WORK / ("inject_" + Path(path).name)
     tmp.write_text(text, encoding="utf-8")
-    lab = WORK / "selinux.bin"
-    lab.write_bytes(attrs["selinux"].encode() + b"\x00")
     dbg(img, f"rm {path}", write=True)
     dbg(img, f"write {tmp} {path}", write=True)
-    dbg(img, f"sif {path} mode 01{int(attrs['mode'], 8):04o}", write=True)
+    # Leading "0" is required so debugfs parses octal (without it, "100600" is
+    # read as decimal > 65535 and silently ignored). OR in S_IFREG (0100000) so
+    # the inode stays a regular file.
+    regular_mode = 0o100000 | int(attrs["mode"], 8)
+    dbg(img, f"sif {path} mode 0{regular_mode:o}", write=True)
     dbg(img, f"sif {path} uid {attrs['uid']}", write=True)
     dbg(img, f"sif {path} gid {attrs['gid']}", write=True)
-    dbg(img, f"ea_set -f {lab} {path} security.selinux", write=True)
+    if attrs.get("selinux"):
+        lab = WORK / "selinux.bin"
+        lab.write_bytes(attrs["selinux"].encode() + b"\x00")
+        dbg(img, f"ea_set -f {lab} {path} security.selinux", write=True)
 
 
 def rewrite_props(text: str, ident: Dict[str, str], part: str) -> Tuple[str, List[str]]:
